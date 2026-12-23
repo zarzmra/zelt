@@ -1,0 +1,17 @@
+{
+  "version": "1",
+  "capabilities": [
+    { "id": "stdio:query", "description": "Plugin can answer launcher.query" },
+    { "id": "stdio:execute", "description": "Plugin can receive launcher.execute" },
+    { "id": "fs:read", "description": "Read specific filesystem paths" },
+    { "id": "fs:write", "description": "Write specific filesystem paths" },
+    { "id": "net:localhost", "description": "TCP/UDP to localhost only" },
+    { "id": "shell:allowlist", "description": "Run commands from the host allow-list" },
+    { "id": "clipboard:write", "description": "Write to system clipboard" }
+  ],
+  "command_allowlist": [
+    { "id": "open_browser", "cmd": ["xdg-open", "{{url}}"], "platform": "linux" },
+    { "id": "open_browser", "cmd": ["open", "{{url}}"], "platform": "darwin" },
+    { "id": "open_browser", "cmd": ["rundll32.exe", "url.dll,FileProtocolHandler", "{{url}}"], "platform": "windows" }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "launcher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Spotlight-style floating launcher (Tauri v2, vanilla TypeScript)",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  }
+}

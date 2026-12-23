@@ -1,0 +1,25 @@
+{
+  "schema_version": "1",
+  "id": "com.example.calculator",
+  "name": "Calculator",
+  "version": "1.0.0",
+  "description": "Evaluate arithmetic expressions.",
+  "author": "Launcher contributors",
+  "entrypoint": ["python3", "main.py"],
+  "cwd": ".",
+  "language": "python",
+  "triggers": ["=", "calc", "math"],
+  "keywords": ["calculate", "evaluate", "expression"],
+  "capabilities": ["stdio:query", "stdio:execute"],
+  "permissions": {
+    "network": false,
+    "fs_read": [],
+    "fs_write": [],
+    "env": []
+  },
+  "timeout_ms": 5000,
+  "max_results": 10,
+  "sandbox": "strict",
+  "icon": "builtin:calculator",
+  "min_launcher_version": "0.1.0"
+}

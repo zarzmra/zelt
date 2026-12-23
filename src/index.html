@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Launcher</title>
+    <link rel="stylesheet" href="./main.css" />
+    <script defer src="./main.js"></script>
+  </head>
+  <body>
+    <div id="shell" class="shell">
+      <div class="bar">
+        <svg class="bar__icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2" />
+          <path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <input
+          id="search"
+          class="bar__input"
+          type="text"
+          placeholder="Search…"
+          autocomplete="off"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
+          role="combobox"
+          aria-label="Search"
+          aria-autocomplete="list"
+          aria-expanded="true"
+          aria-controls="results"
+          autofocus
+        />
+      </div>
+      <ul id="results" class="results" role="listbox" aria-label="Results"></ul>
+      <p id="status" class="status" role="status" hidden></p>
+      <footer class="hints" aria-hidden="true">
+        <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+        <span><kbd>↵</kbd> select</span>
+        <span><kbd>esc</kbd> close</span>
+      </footer>
+    </div>
+  </body>
+</html>
