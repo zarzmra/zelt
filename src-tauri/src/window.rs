@@ -45,6 +45,8 @@ pub fn show(app: &AppHandle) {
         eprintln!("[window] cannot position window: {err}");
     }
     if let Some(state) = app.try_state::<AppState>() {
+        // Picks up newly installed applications, in the background.
+        state.engine.apps().refresh_if_stale();
         *lock(&state.shown_at) = Some(Instant::now());
     }
     if let Err(err) = window.show() {

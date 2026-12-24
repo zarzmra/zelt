@@ -3,6 +3,8 @@
 //! The core owns the window, the global hotkey, the search engine and the
 //! plugin sandbox. The webview only renders results and forwards input.
 
+pub mod apps;
+pub mod clipboard;
 pub mod commands;
 pub mod config;
 pub mod hotkey;
@@ -12,6 +14,8 @@ pub mod security;
 pub mod state;
 pub mod window;
 
+use apps::AppCatalog;
+use clipboard::ClipboardHistory;
 use plugin::PluginHost;
 use search::index::Index;
 use search::SearchEngine;
@@ -19,7 +23,25 @@ use security::CapabilityRegistry;
 use state::AppState;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+
+/// How often the clipboard is checked for new text.
+const CLIPBOARD_POLL: Duration = Duration::from_millis(500);
+
+/// Records copied text for as long as the app runs. Reading must happen off
+/// the main thread, which can deadlock on Linux.
+fn watch_clipboard(app: AppHandle, history: Arc<ClipboardHistory>) {
+    thread::spawn(move || loop {
+        // Fails whenever the clipboard is empty or holds no text.
+        if let Ok(text) = app.clipboard().read_text() {
+            history.record(text);
+        }
+        thread::sleep(CLIPBOARD_POLL);
+    });
+}
 
 /// Directory scanned for plugins.
 ///
@@ -61,7 +83,19 @@ pub fn run() {
             for rejected in host.rejected() {
                 eprintln!("[plugins] skipped {}: {}", rejected.dir, rejected.error);
             }
-            let engine = Arc::new(SearchEngine::new(Index::from_plugins(host.plugins())));
+            let catalog = Arc::new(AppCatalog::default());
+            catalog.refresh_if_stale();
+            let history = config
+                .clipboard_history
+                .then(|| Arc::new(ClipboardHistory::default()));
+            if let Some(history) = &history {
+                watch_clipboard(handle.clone(), Arc::clone(history));
+            }
+            let engine = Arc::new(SearchEngine::with_builtins(
+                Index::from_plugins(host.plugins()),
+                catalog,
+                history,
+            ));
             app.manage(AppState::new(host, engine, registry, config));
 
             // A launcher that starts hidden and cannot be summoned is useless:

@@ -1696,6 +1696,7 @@ dependencies = [
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-global-shortcut",
  "uuid",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

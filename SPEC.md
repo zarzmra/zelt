@@ -500,6 +500,11 @@ Notes:
 | Linux (X11) | `_NET_SKIP_TASKBAR` | `xdot` / native global hotkey via `libkeybinder` or similar |
 | Linux (Wayland) | `xdg-toplevel` | Global hotkey via compositor portal (fallback: only when focused) |
 
+### 5.5 Built-in Providers
+
+- **Applications.** An in-memory catalog built from `.desktop` entries (Linux), Start Menu and Program Files shortcuts (Windows) or application bundles (macOS). Only the host launches from it, without a shell; plugin `launch_app` actions stay unsupported.
+- **Clipboard history.** The last 25 copied texts (at most 64 KiB each), polled every 500 ms and kept in memory. Queries starting with the word `clip` or `cb` are answered by it alone and never reach plugins. Disabled with `clipboard_history: false`.
+
 ---
 
 ## 6. IPC Contract (Rust Core ↔ Frontend)

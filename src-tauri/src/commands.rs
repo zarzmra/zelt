@@ -77,7 +77,12 @@ pub async fn search_query(state: State<'_, AppState>, query: String) -> Result<Q
     let query_session_id = session_id.clone();
     // Plugin calls block for up to their timeout; keep them off the async pool.
     let candidates = tauri::async_runtime::spawn_blocking(move || {
-        let plugin_results = host.query(&query, &query_session_id);
+        // Clipboard queries never reach plugins.
+        let plugin_results = if engine.is_exclusive(&query) {
+            Vec::new()
+        } else {
+            host.query(&query, &query_session_id)
+        };
         engine.search(&query, plugin_results)
     })
     .await
@@ -121,6 +126,11 @@ pub async fn search_activate(
         }
         Action::OpenUrl { url } => {
             open_url(&state.registry, url)?;
+            true
+        }
+        // Only the built-in catalog may start programs, never a plugin.
+        Action::LaunchApp { bundle_id } if candidate.source == Source::Builtin => {
+            state.engine.apps().launch(bundle_id)?;
             true
         }
         Action::PluginHandle => {

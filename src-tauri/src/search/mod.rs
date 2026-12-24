@@ -5,12 +5,15 @@ pub mod index;
 pub mod provider;
 pub mod scorer;
 
+use crate::apps::AppCatalog;
+use crate::clipboard::{self, ClipboardHistory};
 use crate::plugin::protocol::Item;
 use crate::plugin::QueryOutcome;
 use index::Index;
 use scorer::Scorer;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Upper bound on results sent to the frontend per query.
 pub const MAX_RESULTS: usize = 30;
@@ -77,14 +80,38 @@ impl Candidate {
 pub struct SearchEngine {
     index: Index,
     scorer: Scorer,
+    apps: Arc<AppCatalog>,
+    /// `None` when the user turned clipboard history off.
+    history: Option<Arc<ClipboardHistory>>,
 }
 
 impl SearchEngine {
+    /// An engine with no applications and no clipboard history.
     pub fn new(index: Index) -> Self {
+        Self::with_builtins(index, Arc::default(), None)
+    }
+
+    pub fn with_builtins(
+        index: Index,
+        apps: Arc<AppCatalog>,
+        history: Option<Arc<ClipboardHistory>>,
+    ) -> Self {
         Self {
             index,
             scorer: Scorer::default(),
+            apps,
+            history,
         }
+    }
+
+    pub fn apps(&self) -> &Arc<AppCatalog> {
+        &self.apps
+    }
+
+    /// True when a built-in answers `raw` alone. Such queries must not be sent
+    /// to plugins.
+    pub fn is_exclusive(&self, raw: &str) -> bool {
+        self.history.is_some() && clipboard::parse_query(raw).is_some()
     }
 
     pub fn search(&self, raw: &str, plugin_results: Vec<QueryOutcome>) -> Vec<Candidate> {
@@ -93,7 +120,13 @@ impl SearchEngine {
             return Vec::new();
         }
 
+        if let (Some(history), Some(filter)) = (&self.history, clipboard::parse_query(query)) {
+            // Already ordered newest first.
+            return history.search(filter);
+        }
+
         let mut candidates = provider::candidates(query);
+        candidates.extend(self.apps.search(query, &self.scorer));
         candidates.extend(self.index.search(query, &self.scorer));
         for outcome in plugin_results {
             let source = Source::Plugin {
@@ -222,6 +255,20 @@ mod tests {
         let by_title = |t: &str| results.iter().find(|c| c.item.title == t).unwrap().score;
         assert_eq!(by_title("unrelated title"), DEFAULT_PLUGIN_SCORE);
         assert_eq!(by_title("huge"), 1.0);
+    }
+
+    #[test]
+    fn clipboard_queries_are_exclusive_and_newest_first() {
+        let history = Arc::new(ClipboardHistory::default());
+        history.record("older".into());
+        history.record("newer".into());
+        let engine = SearchEngine::with_builtins(Index::default(), Arc::default(), Some(history));
+        assert!(engine.is_exclusive("cb"));
+        assert!(!engine.is_exclusive("cbx"));
+        let other = vec![outcome("p", vec![item("a", "plugin row", Some(1.0), Action::None)])];
+        let titles: Vec<_> = engine.search("clip", other).into_iter().map(|c| c.item.title).collect();
+        assert_eq!(titles, ["newer", "older"]);
+        assert!(!super::tests::engine().is_exclusive("cb"), "disabled history claims nothing");
     }
 
     #[test]

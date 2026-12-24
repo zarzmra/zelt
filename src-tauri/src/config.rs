@@ -12,6 +12,8 @@ const CONFIG_FILE: &str = "user.json";
 pub struct UserConfig {
     /// Hide the launcher window when it loses focus.
     pub hide_on_blur: bool,
+    /// Keep recently copied text in memory, shown by typing `clip` or `cb`.
+    pub clipboard_history: bool,
     /// Plugin ids the user has explicitly allowed to run with `sandbox: "none"`.
     pub confirmed_unsandboxed_plugins: Vec<String>,
 }
@@ -20,6 +22,7 @@ impl Default for UserConfig {
     fn default() -> Self {
         Self {
             hide_on_blur: true,
+            clipboard_history: true,
             confirmed_unsandboxed_plugins: Vec::new(),
         }
     }

@@ -1,11 +1,40 @@
-# Launcher
+# Zelt
 
 A fast, lightweight floating launcher. Press `Alt+Space` anywhere, type, and
-act on the result without touching the mouse. Extend it with plugins written in
-any language.
+act on the result without touching the mouse. It launches your apps and recalls
+your clipboard out of the box; plugins in any language add the rest.
 
 Built with Tauri v2, a Rust core and a vanilla TypeScript and CSS frontend.
 Source-available for noncommercial use.
+
+## Built in
+
+No plugins needed.
+
+### Application launcher
+
+Type part of an app's name and press `Enter`. Matching is fuzzy, so `ffx` finds
+Firefox.
+
+| System | Indexed |
+|---|---|
+| Linux | `.desktop` entries, including Flatpak and Snap |
+| Windows | Start Menu and Program Files shortcuts |
+| macOS | `/Applications`, `/System/Applications` and `~/Applications` |
+
+The index is kept in memory and rescanned in the background, so newly installed
+apps show up without a restart.
+
+### Clipboard history
+
+Type `clip` or `cb` to see the last 25 texts you copied, newest first. Add words
+to filter (`cb invoice`). `Enter` copies the entry back, ready to paste.
+
+- History lives only in memory: it is never written to disk or sent to plugins,
+  and it is gone when Zelt quits.
+- Everything copied as text is recorded, **including passwords**. To turn the
+  history off, set `"clipboard_history": false` in `user.json`.
+- Texts over 64 KiB are skipped.
 
 ## Highlights
 
@@ -32,8 +61,8 @@ You need:
 - Python 3, only for the bundled calculator plugin
 
 ```sh
-git clone https://github.com/zarzmra/nombre-proyecto.git
-cd nombre-proyecto
+git clone https://github.com/zarzmra/zelt.git
+cd zelt
 npm install
 npx tauri build
 ```
@@ -50,6 +79,8 @@ Press `Alt+Space`, then type:
 
 | Type this | To |
 |---|---|
+| `fire` | Find and launch an application |
+| `cb` | Browse your clipboard history |
 | `= 2 + 2` | Calculate; `Enter` copies the answer |
 | `calc 10 / 4` | The same, with a word trigger |
 | `https://example.com` | Open the address in your browser |
@@ -136,6 +167,7 @@ permissions, so only install plugins you trust.
 ```json
 {
   "hide_on_blur": true,
+  "clipboard_history": true,
   "confirmed_unsandboxed_plugins": []
 }
 ```
@@ -150,7 +182,7 @@ npm run typecheck    # type-check the frontend
 
 ## License and contributing
 
-Launcher is source-available under the
+Zelt is source-available under the
 [PolyForm Noncommercial License 1.0.0](LICENSE): you may use, change and share
 it for noncommercial purposes. It is not an open source license. For commercial
 use, contact [zarzmra](https://github.com/zarzmra).
