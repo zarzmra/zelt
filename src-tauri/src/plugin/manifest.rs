@@ -10,7 +10,9 @@ use std::path::{Component, Path, PathBuf};
 pub const MANIFEST_FILE: &str = "manifest.json";
 pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const SCHEMA_VERSION: &str = "1";
-const DEFAULT_TIMEOUT_MS: u64 = 5_000;
+/// Generous because it also covers `launcher.initialize`: a cold-starting
+/// interpreter on low-end hardware can take well over five seconds.
+const DEFAULT_TIMEOUT_MS: u64 = 15_000;
 const DEFAULT_MAX_RESULTS: u64 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -365,7 +367,7 @@ mod tests {
     #[test]
     fn minimal_manifest_gets_defaults() {
         let plugin = load_str(&manifest_with("")).expect("valid manifest");
-        assert_eq!(plugin.manifest.timeout_ms, 5_000);
+        assert_eq!(plugin.manifest.timeout_ms, 15_000);
         assert_eq!(plugin.manifest.max_results, 10);
         assert_eq!(plugin.manifest.sandbox, SandboxLevel::Strict);
         assert!(plugin.cwd.starts_with(&plugin.dir));

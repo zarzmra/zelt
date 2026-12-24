@@ -4,9 +4,11 @@
 //!   ones are recorded in `rejected` and skipped.
 //! * A plugin process is started lazily on the first query routed to it and is
 //!   sent `launcher.shutdown` whenever the launcher window closes.
-//! * A plugin that crashes, times out, overflows its output budget or breaks
-//!   the protocol is killed and marked unavailable for the rest of the session.
-//!   The launcher itself is never affected.
+//! * A plugin that times out is killed and started again by a later query, so a
+//!   slow cold start never disables it.
+//! * A plugin that crashes, overflows its output budget or breaks the protocol
+//!   is killed and marked unavailable for the rest of the session.
+//! * The launcher itself is never affected by either.
 
 use super::manifest::{self, LoadedPlugin, SandboxLevel, MANIFEST_FILE};
 use super::protocol::{
@@ -23,7 +25,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread;
@@ -276,10 +278,14 @@ struct Entry {
     confirmed_unsandboxed: bool,
     launcher_version: String,
     state: Mutex<State>,
+    /// Number of timeouts so far. Lets callers that were queued behind a
+    /// timed-out call give up instead of waiting out another full timeout.
+    timeouts: AtomicU64,
 }
 
 enum State {
-    /// Not started, or stopped after a shutdown. Starts on the next query.
+    /// Not started, stopped after a shutdown, or killed after a timeout.
+    /// Starts on the next query.
     Idle,
     Running(Running),
     /// Failed in a way that disables it until the launcher restarts.
@@ -293,6 +299,7 @@ impl Entry {
             confirmed_unsandboxed,
             launcher_version: launcher_version.to_owned(),
             state: Mutex::new(State::Idle),
+            timeouts: AtomicU64::new(0),
         }
     }
 
@@ -373,19 +380,24 @@ impl Entry {
         items
     }
 
-    /// Calls `method`, starting the process first if needed. Fatal failures
-    /// (timeout, crash, protocol violation, output overflow) kill the process
-    /// and disable the plugin; an error response from the plugin does not.
+    /// Calls `method`, starting the process first if needed. A timeout kills the
+    /// process but leaves the plugin retryable; a crash, protocol violation or
+    /// output overflow disables it; an error response from the plugin does
+    /// neither.
     fn invoke(&self, method: &str, params: Value) -> Result<Value, String> {
+        let timeouts_before = self.timeouts.load(Ordering::Relaxed);
         let mut state = self.lock();
 
         if let State::Unavailable(reason) = &*state {
             return Err(reason.clone());
         }
+        if self.timeouts.load(Ordering::Relaxed) != timeouts_before {
+            return Err(CallError::Timeout.to_string());
+        }
         if matches!(*state, State::Idle) {
             match self.start() {
                 Ok(running) => *state = State::Running(running),
-                Err(reason) => return Err(self.disable(&mut state, reason)),
+                Err(error) => return Err(self.fail(&mut state, METHOD_INITIALIZE, error)),
             }
         }
         let State::Running(running) = &mut *state else {
@@ -401,8 +413,21 @@ impl Entry {
                 eprintln!("[plugin:{}] {method} failed: {}", self.id(), CallError::Rpc(error.clone()));
                 Err(CallError::Rpc(error).to_string())
             }
-            Err(fatal) => Err(self.disable(&mut state, format!("{method} failed: {fatal}"))),
+            Err(fatal) => Err(self.fail(&mut state, method, fatal)),
         }
+    }
+
+    /// Handles a failure that leaves the process unusable.
+    fn fail(&self, state: &mut State, method: &str, error: CallError) -> String {
+        let reason = format!("{method} failed: {error}");
+        if !matches!(error, CallError::Timeout) {
+            return self.disable(state, reason);
+        }
+        eprintln!("[plugin:{}] stopped, will retry on the next query: {reason}", self.id());
+        self.timeouts.fetch_add(1, Ordering::Relaxed);
+        // Dropping the running process kills it.
+        *state = State::Idle;
+        reason
     }
 
     /// Drops (and thereby kills) the process and records why.
@@ -413,16 +438,16 @@ impl Entry {
     }
 
     /// Spawns the process and completes the `launcher.initialize` handshake.
-    fn start(&self) -> Result<Running, String> {
-        let mut child =
-            sandbox::spawn(&self.plugin, self.confirmed_unsandboxed).map_err(|e| e.to_string())?;
+    fn start(&self) -> Result<Running, CallError> {
+        let mut child = sandbox::spawn(&self.plugin, self.confirmed_unsandboxed)
+            .map_err(|e| CallError::Start(e.to_string()))?;
 
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("plugin process has no stdio pipes".into());
+            return Err(CallError::Start("plugin process has no stdio pipes".into()));
         };
 
         let (tx, rx) = mpsc::channel();
@@ -453,8 +478,7 @@ impl Entry {
                     "ui": { "theme": "dark", "scale_factor": 1.0 },
                 }),
                 self.timeout(),
-            )
-            .map_err(|e| format!("{METHOD_INITIALIZE} failed: {e}"))?;
+            )?;
 
         running.methods = result
             .get("methods")
@@ -495,6 +519,8 @@ enum CallError {
     Overflow,
     Io(String),
     Protocol(String),
+    /// The process could not be launched.
+    Start(String),
 }
 
 impl fmt::Display for CallError {
@@ -506,6 +532,7 @@ impl fmt::Display for CallError {
             CallError::Overflow => write!(f, "output exceeded {MAX_STREAM_BYTES} bytes"),
             CallError::Io(e) => write!(f, "I/O error: {e}"),
             CallError::Protocol(e) => write!(f, "protocol violation: {e}"),
+            CallError::Start(e) => f.write_str(e),
         }
     }
 }

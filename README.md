@@ -53,7 +53,8 @@ Set `LAUNCHER_PLUGINS_DIR` to load plugins from another directory.
 - Plugins run with a cleared environment (`PATH`, `HOME`, `LAUNCHER_PLUGIN_ID`
   only), the plugin directory as working directory, a per-call timeout, a
   1 MB cap on each output stream, and are killed and disabled on any protocol
-  violation.
+  violation. A plugin that only times out is killed and retried on the next
+  query.
 - **Not yet implemented:** operating-system level confinement of a plugin's
   filesystem and network access. A plugin you install can still read files and
   open sockets with your user's permissions. Only install plugins you trust.

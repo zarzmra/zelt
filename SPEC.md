@@ -93,7 +93,7 @@ Every plugin lives in its own directory under `src-tauri/plugins/<plugin-id>/` a
     "fs_write": [],
     "env": []
   },
-  "timeout_ms": 5000,
+  "timeout_ms": 15000,
   "max_results": 10,
   "sandbox": "strict",
   "icon": "builtin:calculator",
@@ -114,7 +114,7 @@ Every plugin lives in its own directory under `src-tauri/plugins/<plugin-id>/` a
 | `keywords` | string[] | No | Additional match terms for the built-in index. |
 | `capabilities` | string[] | No | Declared capabilities the plugin implements. |
 | `permissions` | object | No | Capability-based permission grants (see 4.5). |
-| `timeout_ms` | u64 | No | Per-call timeout; default 5000. |
+| `timeout_ms` | u64 | No | Per-call timeout, including `launcher.initialize`; default 15000. |
 | `max_results` | u64 | No | Cap on results the host accepts per query. |
 | `sandbox` | "strict" \| "none" | No | Sandbox level; default "strict". "none" requires user confirmation. |
 | `icon` | string | No | `builtin:<name>`, file path inside plugin dir, or data URI. |
@@ -216,11 +216,11 @@ Response result:
   "methods": ["launcher.query", "launcher.execute"],
   "triggers": ["=", "calc"],
   "max_results": 10,
-  "timeout_ms": 5000
+  "timeout_ms": 15000
 }
 ```
 
-If the plugin replies with `ok: false` or does not respond within `timeout_ms`, the host terminates the process and disables the plugin.
+If the plugin does not respond within `timeout_ms`, the host terminates the process and starts it again on a later query. A reply with `ok: false` fails only that request.
 
 #### `launcher.query` (host → plugin)
 
@@ -373,7 +373,7 @@ Per AGENTS.md: sandbox external plugins; never execute arbitrary shell commands 
 2. Each manifest is validated; invalid plugins are logged and skipped.
 3. Plugins are lazily started on first matching query (or at startup if `triggers` is empty and the plugin wants global fallback).
 4. On `Alt+Space` hide or quit, host sends `launcher.shutdown` to all running plugins.
-5. Plugin crashes do not crash the launcher; the host marks the plugin unavailable for the session.
+5. Plugin crashes do not crash the launcher; the host marks the plugin unavailable for the session. A timeout is not a crash: the plugin is retried on a later query.
 
 ### 4.8 Example Plugin Walkthrough
 
@@ -614,7 +614,7 @@ launcher/                              # repository root
 1. **No arbitrary shell execution.** `entrypoint` is an argv array executed directly. Commands from plugins run only through the host's `command_allowlist` with placeholder substitution.
 2. **Capability-based sandbox.** Plugins declare capabilities in the manifest; unknown or undeclared capabilities are denied. `sandbox: "none"` requires explicit user confirmation persisted to config.
 3. **Input validation.** All plugin JSON is parsed with strict schema validation; malformed lines disconnect the plugin.
-4. **Resource limits.** Per-plugin timeouts (default 5 s), stdout/stderr caps (1 MB), max result count per query.
+4. **Resource limits.** Per-plugin timeouts (default 15 s), stdout/stderr caps (1 MB), max result count per query.
 5. **No secret leakage.** Environment passed to plugins is minimized; user secrets never flow into plugin `stdin`.
 6. **Frontend CSP.** The webview loads only local assets; no remote code execution.
 

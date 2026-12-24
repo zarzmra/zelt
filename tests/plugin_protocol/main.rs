@@ -46,19 +46,15 @@ fn bundled_plugins() -> PathBuf {
 
 /// A scratch plugins directory containing only a copy of the bundled
 /// calculator, so these tests do not depend on whatever else is installed in
-/// `src-tauri/plugins`. The copy's `timeout_ms` is raised so a slow or heavily
-/// loaded CI machine does not turn interpreter start-up into a failure.
+/// `src-tauri/plugins`.
 fn calculator_root() -> PluginRoot {
     let root = PluginRoot::new();
     let source = bundled_plugins().join("com.example.calculator");
     let target = root.0.join("com.example.calculator");
     fs::create_dir_all(&target).unwrap();
-    fs::copy(source.join("main.py"), target.join("main.py")).unwrap();
-
-    let mut manifest: Value =
-        serde_json::from_str(&fs::read_to_string(source.join("manifest.json")).unwrap()).unwrap();
-    manifest["timeout_ms"] = json!(15_000);
-    fs::write(target.join("manifest.json"), manifest.to_string()).unwrap();
+    for file in ["main.py", "manifest.json"] {
+        fs::copy(source.join(file), target.join(file)).unwrap();
+    }
     root
 }
 
@@ -158,6 +154,7 @@ fn bundled_calculator_is_discovered_and_valid() {
     let root = calculator_root();
     let host = discover(&root.0, &[]);
     assert!(host.rejected().is_empty(), "rejected: {:?}", host.rejected());
+    assert!(host.plugins().all(|p| p.manifest.timeout_ms == 15_000));
     let ids: Vec<_> = host.plugins().map(|p| p.manifest.id.as_str()).collect();
     assert_eq!(ids, ["com.example.calculator"]);
     assert_eq!(only_status(&host).0, PluginStatus::Idle, "plugins start lazily");
@@ -241,23 +238,68 @@ fn plugin_restarts_lazily_after_shutdown() {
 // Misbehaving plugins: each must be contained and disabled, never crash the host
 // ---------------------------------------------------------------------------
 
+/// Hangs on the first launch only, like an interpreter starting from a cold
+/// disk cache. `initialize` controls which request hangs.
+fn slow_first_launch(hang_method: &str) -> String {
+    format!(
+        r#"
+import json, os, sys, time
+
+cold = not os.path.exists("warm")
+open("warm", "w").close()
+
+for line in sys.stdin:
+    request = json.loads(line)
+    seq, method = request.get("seq"), request.get("method")
+    if method == "launcher.shutdown":
+        break
+    if cold and method == "{hang_method}":
+        time.sleep(60)
+    result = {{"items": [{{"id": "a", "title": "ready", "action": {{"type": "none"}}}}]}}
+    sys.stdout.write(json.dumps({{"seq": seq, "ok": True, "result": result}}) + "\n")
+    sys.stdout.flush()
+"#
+    )
+}
+
 #[test]
-fn a_hanging_plugin_times_out_and_is_disabled() {
+fn a_timed_out_plugin_is_retried_on_the_next_query() {
+    require_python!();
+    for hang_method in ["launcher.initialize", "launcher.query"] {
+        let root = PluginRoot::new();
+        root.add("slow", json!({"timeout_ms": 2_000}), &slow_first_launch(hang_method));
+        let host = discover(&root.0, &[]);
+
+        let started = Instant::now();
+        assert!(host.query("t go", "s").is_empty(), "{hang_method}");
+        assert!(started.elapsed() < Duration::from_secs(10), "timeout must be honored");
+        assert_eq!(only_status(&host).0, PluginStatus::Idle, "{hang_method}");
+
+        let outcomes = host.query("t again", "s");
+        assert_eq!(outcomes.len(), 1, "{hang_method}");
+        assert_eq!(outcomes[0].items[0].title, "ready");
+        assert_eq!(only_status(&host).0, PluginStatus::Running);
+    }
+}
+
+#[test]
+fn queries_queued_behind_a_timeout_do_not_each_wait_for_it_again() {
     require_python!();
     let root = PluginRoot::new();
-    root.add("hang", json!({"timeout_ms": 300}), &script("if method == 'launcher.query':\n    time.sleep(60)"));
+    root.add(
+        "hang",
+        json!({"timeout_ms": 2_000}),
+        &script("time.sleep(60)"),
+    );
     let host = discover(&root.0, &[]);
 
     let started = Instant::now();
-    assert!(host.query("t go", "s").is_empty());
-    assert!(started.elapsed() < Duration::from_secs(5), "timeout must be honored");
-
-    let (status, detail) = only_status(&host);
-    assert_eq!(status, PluginStatus::Unavailable);
-    assert!(detail.unwrap().contains("timed out"));
-
-    // Disabled for the session: later queries do not respawn it.
-    assert!(host.query("t again", "s").is_empty());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| assert!(host.query("t go", "s").is_empty()));
+        }
+    });
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
 }
 
 #[test]
