@@ -90,7 +90,33 @@ permissions it declares. Only install code you trust.
 
 ## Installation
 
-There are no prebuilt downloads yet, so build from source.
+### Download a release
+
+Get the installer for your system from
+[GitHub Releases](https://github.com/zarzmra/zelt/releases/latest). No toolchain
+is needed.
+
+| System | File | Install |
+|---|---|---|
+| Debian, Ubuntu | `Zelt_<version>_amd64.deb` | `sudo apt install ./Zelt_<version>_amd64.deb` |
+| Other Linux (x86_64) | `Zelt_<version>_amd64.AppImage` | `chmod +x` the file, then run it |
+| Windows (x64) | `Zelt_<version>_x64-setup.exe` or `.msi` | Run the installer |
+| macOS (Apple Silicon and Intel) | `Zelt_<version>_universal.dmg` | Open it and drag Zelt to Applications |
+
+The installers are not signed with a paid developer certificate yet, so the
+system warns you the first time:
+
+- **Windows:** in the SmartScreen dialog, choose **More info**, then
+  **Run anyway**.
+- **macOS:** try to open Zelt once, then go to **System Settings** >
+  **Privacy & Security** and choose **Open Anyway**.
+
+The AppImage needs FUSE 2 (`libfuse2`, or `libfuse2t64` on Ubuntu 24.04 and
+newer). The bundled calculator plugin needs Python 3, available as `python3`.
+
+If the Releases page is empty, build from source.
+
+### Build from source
 
 You need:
 
@@ -214,6 +240,17 @@ permissions, so only install plugins you trust.
 ```
 
 ## Development
+
+To publish a release, set the version in `src-tauri/tauri.conf.json`, commit it,
+then push a matching tag:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The [release workflow](.github/workflows/release.yml) builds every installer and
+publishes them once all builds succeed.
 
 ```sh
 npm run build        # bundle the frontend into dist/
