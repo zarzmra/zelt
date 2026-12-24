@@ -1,69 +1,137 @@
 # Launcher
 
-A Spotlight-style floating launcher. Press `Alt+Space` anywhere, type, pick a
-result with the keyboard. Built with Tauri v2, a Rust core and a vanilla
-TypeScript/CSS frontend (no framework). See [SPEC.md](SPEC.md) for the design.
+A fast, lightweight floating launcher. Press `Alt+Space` anywhere, type, and
+act on the result without touching the mouse. Extend it with plugins written in
+any language.
 
-## Requirements
+Built with Tauri v2, a Rust core and a vanilla TypeScript and CSS frontend.
+Source-available for noncommercial use.
 
-- Rust (stable) and the [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/)
-  (on Linux: `webkit2gtk-4.1`, `libsoup-3.0`, GTK 3)
-- Node.js 20+
-- Python 3, only for the bundled example plugin
+## Highlights
 
-## Develop
+- **Instant to summon.** The window is created hidden at startup, so
+  `Alt+Space` only has to show it.
+- **Small frontend.** No UI framework and no backdrop blur.
+- **Plugins in any language.** JSON lines over stdin and stdout, with each
+  plugin in its own process.
+- **Keeps running when a plugin fails.** Slow plugins are retried; crashing or
+  misbehaving ones are disabled.
+- **Safe defaults.** No shell, a cleared environment and declared capabilities.
+
+## Installation
+
+There are no prebuilt downloads yet, so build from source.
+
+You need:
+
+- A recent stable [Rust](https://www.rust-lang.org/tools/install) toolchain
+- Node.js 20 or newer
+- The [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/).
+  On Debian or Ubuntu:
+  `sudo apt install build-essential libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev`
+- Python 3, only for the bundled calculator plugin
 
 ```sh
+git clone https://github.com/zarzmra/nombre-proyecto.git
+cd nombre-proyecto
 npm install
-npm run build        # bundle the frontend into dist/
-cargo check          # type-check the Rust workspace
-cargo test           # unit tests + plugin protocol conformance tests
-npm run typecheck    # type-check the frontend
-npx tauri dev        # run the app
-npx tauri build      # produce installers
+npx tauri build
 ```
 
-## Keyboard
+Installers are written to `target/release/bundle/`. To run from source instead:
 
-| Key         | Action                                  |
-|-------------|-----------------------------------------|
-| `Alt+Space` | Show or hide the launcher (global)      |
-| `↑` / `↓`   | Move the selection (wraps around)       |
-| `Enter`     | Activate the selected result (a copy shows "Copied" first) |
-| `Esc`       | Hide the launcher                       |
+```sh
+npx tauri dev
+```
 
-If the OS refuses the global shortcut (for example on a Wayland session without
-a shortcuts portal), the launcher shows its window at startup instead of
-staying invisible.
+## Quick usage
 
-## Plugins
+Press `Alt+Space`, then type:
 
-A plugin is a directory under `src-tauri/plugins/<id>/` containing a
-`manifest.json` and whatever the plugin needs. The host starts it as a child
-process on the first matching query and talks to it with JSON lines on
-stdin/stdout. The full protocol is in SPEC.md section 4; `plugins/com.example.calculator`
-is a working example (`= 2 + 2`, `calc 10 / 4`).
+| Type this | To |
+|---|---|
+| `= 2 + 2` | Calculate; `Enter` copies the answer |
+| `calc 10 / 4` | The same, with a word trigger |
+| `https://example.com` | Open the address in your browser |
 
-Set `LAUNCHER_PLUGINS_DIR` to load plugins from another directory.
+| Key | Action |
+|---|---|
+| `Alt+Space` | Show or hide the launcher |
+| `↑` / `↓` | Move the selection |
+| `Enter` | Activate the selected result |
+| `Esc` | Hide the launcher |
 
-### Security notes
+If the system refuses the global shortcut (for example on a Wayland session
+without a shortcuts portal), the window opens at startup instead.
+
+## Creating a plugin
+
+A plugin is a directory with a `manifest.json` and a program. The launcher
+starts the program on the first matching query and exchanges one JSON object
+per line with it.
+
+`my-plugins/com.example.reverse/manifest.json`:
+
+```json
+{
+  "schema_version": "1",
+  "id": "com.example.reverse",
+  "name": "Reverse",
+  "version": "1.0.0",
+  "entrypoint": ["python3", "main.py"],
+  "triggers": ["rev"],
+  "capabilities": ["stdio:query"]
+}
+```
+
+`my-plugins/com.example.reverse/main.py`:
+
+```python
+import json
+import sys
+
+for line in sys.stdin:
+    request = json.loads(line)
+    method, params = request["method"], request["params"]
+    if method == "launcher.shutdown":
+        break
+    result = {"methods": ["launcher.query"]}
+    if method == "launcher.query":
+        text = params["query"][len(params["trigger"]):].strip()[::-1]
+        item = {"id": "reverse", "title": text,
+                "action": {"type": "copy_text", "value": text}}
+        result = {"items": [item] if text else []}
+    reply = {"seq": request["seq"], "ok": True, "result": result}
+    print(json.dumps(reply), flush=True)
+```
+
+Run it, then type `rev hello`:
+
+```sh
+LAUNCHER_PLUGINS_DIR="$PWD/my-plugins" npx tauri dev
+```
+
+The variable replaces the default plugin directory (`src-tauri/plugins/` in
+development). See [CONTRIBUTING.md](CONTRIBUTING.md) for every manifest field,
+message, action and limit, and [SPEC.md](SPEC.md) for the design.
+
+## Security
 
 - Entrypoints are argv arrays, never shell strings, and are rejected if they
   contain shell metacharacters.
-- Plugins run with a cleared environment (`PATH`, `HOME`, `LAUNCHER_PLUGIN_ID`
-  only), the plugin directory as working directory, a per-call timeout, a
-  1 MB cap on each output stream, and are killed and disabled on any protocol
-  violation. A plugin that only times out is killed and retried on the next
-  query.
-- **Not yet implemented:** operating-system level confinement of a plugin's
-  filesystem and network access. A plugin you install can still read files and
-  open sockets with your user's permissions. Only install plugins you trust.
-- `sandbox: "none"` plugins do not start until their id is listed under
-  `confirmed_unsandboxed_plugins` in `user.json` (in the app config directory).
+- Plugins run with a cleared environment (`PATH`, `HOME` and
+  `LAUNCHER_PLUGIN_ID`, plus `SystemRoot` on Windows).
+- Each request has a timeout and each output stream is capped at 1 MiB.
+- `"sandbox": "none"` plugins do not start until their id is listed under
+  `confirmed_unsandboxed_plugins` in `user.json`.
+
+**The operating system does not yet confine a plugin's filesystem or network
+access.** A plugin can read files and open connections with your user's
+permissions, so only install plugins you trust.
 
 ## Configuration
 
-`user.json` in the app config directory (all keys optional):
+`user.json` in the app config directory. All keys are optional.
 
 ```json
 {
@@ -71,3 +139,23 @@ Set `LAUNCHER_PLUGINS_DIR` to load plugins from another directory.
   "confirmed_unsandboxed_plugins": []
 }
 ```
+
+## Development
+
+```sh
+npm run build        # bundle the frontend into dist/
+cargo test           # unit and plugin protocol tests
+npm run typecheck    # type-check the frontend
+```
+
+## License and contributing
+
+Launcher is source-available under the
+[PolyForm Noncommercial License 1.0.0](LICENSE): you may use, change and share
+it for noncommercial purposes. It is not an open source license. For commercial
+use, contact [zarzmra](https://github.com/zarzmra).
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Pull
+requests are merged only once you agree to the
+[Contributor License Agreement](CLA.md), which gives zarzmra commercial and
+relicensing rights over your contribution.
