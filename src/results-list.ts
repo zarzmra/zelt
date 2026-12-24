@@ -13,6 +13,8 @@ export interface ResultsListHandlers {
 export class ResultsList {
   private items: ItemView[] = [];
   private selected = 0;
+  /** Last pointer position seen, to tell real movement from new content. */
+  private pointer: string | null = null;
 
   constructor(
     private readonly list: HTMLElement,
@@ -24,7 +26,13 @@ export class ResultsList {
     });
     // `mousemove` rather than `mouseover`: scrolling with the keyboard moves
     // rows under a stationary cursor and must not steal the selection.
+    // Rows appearing under a resting pointer can fire it too, which must not
+    // move the selection off a "Cancel" row.
     list.addEventListener("mousemove", (event) => {
+      const pointer = `${event.screenX},${event.screenY}`;
+      const moved = this.pointer !== null && this.pointer !== pointer;
+      this.pointer = pointer;
+      if (!moved) return;
       const index = this.indexOf(event.target);
       if (index !== -1 && index !== this.selected) this.select(index, false);
     });
@@ -42,11 +50,16 @@ export class ResultsList {
     return this.items.length > 0 ? rowId(this.selected) : null;
   }
 
-  setItems(items: ItemView[]): void {
+  /**
+   * Shows `items` from the top, with `selected` highlighted. It is not
+   * scrolled into view, so a review is read from its first line.
+   */
+  setItems(items: ItemView[], selected = 0): void {
     this.items = items;
     this.selected = 0;
     this.list.replaceChildren(...items.map((item, index) => this.renderRow(item, index)));
-    this.select(0, true);
+    this.list.scrollTop = 0;
+    this.select(selected < items.length ? selected : 0, false);
   }
 
   /** Moves the selection, wrapping around at both ends. */
@@ -80,6 +93,7 @@ export class ResultsList {
     row.className = "result";
     row.setAttribute("role", "option");
     row.setAttribute("aria-selected", "false");
+    if (item.wrap) row.classList.add("result--wrap");
     if (!item.valid) {
       row.classList.add("result--disabled");
       row.setAttribute("aria-disabled", "true");
@@ -117,9 +131,15 @@ function renderIcon(item: ItemView): HTMLElement {
     const img = document.createElement("img");
     img.className = "result__icon";
     img.alt = "";
+    // A broken image gives way to the badge.
+    img.addEventListener("error", () => img.replaceWith(renderBadge(item)));
     img.src = item.icon;
     return img;
   }
+  return renderBadge(item);
+}
+
+function renderBadge(item: ItemView): HTMLElement {
   const badge = document.createElement("span");
   badge.className = "result__icon result__icon--badge";
   badge.setAttribute("aria-hidden", "true");

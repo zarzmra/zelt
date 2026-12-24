@@ -21,9 +21,9 @@ pub struct Index {
 }
 
 impl Index {
-    pub fn from_plugins<'a>(plugins: impl IntoIterator<Item = &'a LoadedPlugin>) -> Self {
+    pub fn from_plugins(plugins: &[LoadedPlugin]) -> Self {
         let entries = plugins
-            .into_iter()
+            .iter()
             .map(|plugin| {
                 let manifest = &plugin.manifest;
                 let usage = if manifest.triggers.is_empty() {
@@ -69,6 +69,8 @@ impl Index {
                         action: Action::None,
                         valid: None,
                     },
+                    command: None,
+                    wrap: false,
                 })
             })
             .collect()

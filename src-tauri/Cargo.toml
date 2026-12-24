@@ -1,13 +1,15 @@
 [package]
-name = "launcher"
+name = "zelt"
 version = "0.1.0"
-description = "Spotlight-style floating launcher"
+description = "Zelt, a Spotlight-style floating launcher"
+repository = "https://github.com/zarzmra/zelt"
+authors = ["zarzmra"]
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
 rust-version = "1.77"
 
 [lib]
-name = "launcher_lib"
+name = "zelt_lib"
 crate-type = ["rlib"]
 
 [[test]]
@@ -25,6 +27,19 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 fuzzy-matcher = "0.3"
 uuid = { version = "1", features = ["v4"] }
+ureq = { version = "3", features = ["platform-verifier"] }
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+base64 = "0.23"
+plist = "1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+png = "0.18"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

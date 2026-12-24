@@ -7,13 +7,14 @@ pub mod scorer;
 
 use crate::apps::AppCatalog;
 use crate::clipboard::{self, ClipboardHistory};
+use crate::installer::{self, HostCommand, Installer};
 use crate::plugin::protocol::Item;
 use crate::plugin::QueryOutcome;
 use index::Index;
 use scorer::Scorer;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 /// Upper bound on results sent to the frontend per query.
 pub const MAX_RESULTS: usize = 30;
@@ -30,7 +31,7 @@ pub enum Source {
 impl Source {
     pub fn label(&self) -> &str {
         match self {
-            Source::Builtin => "launcher",
+            Source::Builtin => "Zelt",
             Source::Plugin { name, .. } => name,
         }
     }
@@ -44,6 +45,10 @@ pub struct Candidate {
     pub source: Source,
     pub score: f64,
     pub item: Item,
+    /// An operation only the host can create; plugins have no way to set it.
+    pub command: Option<HostCommand>,
+    /// Show the whole text instead of truncating it.
+    pub wrap: bool,
 }
 
 /// What the frontend receives. It never gets the action payload: activation
@@ -59,6 +64,7 @@ pub struct ItemView {
     pub valid: bool,
     pub source: String,
     pub action: &'static str,
+    pub wrap: bool,
 }
 
 impl Candidate {
@@ -73,16 +79,18 @@ impl Candidate {
             valid: self.item.is_valid(),
             source: self.source.label().to_owned(),
             action: self.item.action.kind(),
+            wrap: self.wrap,
         }
     }
 }
 
 pub struct SearchEngine {
-    index: Index,
+    index: RwLock<Index>,
     scorer: Scorer,
     apps: Arc<AppCatalog>,
     /// `None` when the user turned clipboard history off.
     history: Option<Arc<ClipboardHistory>>,
+    installer: Option<Arc<Installer>>,
 }
 
 impl SearchEngine {
@@ -97,11 +105,27 @@ impl SearchEngine {
         history: Option<Arc<ClipboardHistory>>,
     ) -> Self {
         Self {
-            index,
+            index: RwLock::new(index),
             scorer: Scorer::default(),
             apps,
             history,
+            installer: None,
         }
+    }
+
+    /// Enables `install`, `plugins` and `uninstall`.
+    pub fn with_installer(mut self, installer: Arc<Installer>) -> Self {
+        self.installer = Some(installer);
+        self
+    }
+
+    pub fn installer(&self) -> Option<&Arc<Installer>> {
+        self.installer.as_ref()
+    }
+
+    /// Replaces the plugin index after plugins were added or removed.
+    pub fn set_index(&self, index: Index) {
+        *self.index.write().unwrap_or_else(PoisonError::into_inner) = index;
     }
 
     pub fn apps(&self) -> &Arc<AppCatalog> {
@@ -111,7 +135,8 @@ impl SearchEngine {
     /// True when a built-in answers `raw` alone. Such queries must not be sent
     /// to plugins.
     pub fn is_exclusive(&self, raw: &str) -> bool {
-        self.history.is_some() && clipboard::parse_query(raw).is_some()
+        (self.history.is_some() && clipboard::parse_query(raw).is_some())
+            || (self.installer.is_some() && installer::parse_query(raw).is_some())
     }
 
     pub fn search(&self, raw: &str, plugin_results: Vec<QueryOutcome>) -> Vec<Candidate> {
@@ -125,9 +150,14 @@ impl SearchEngine {
             return history.search(filter);
         }
 
+        if let (Some(installer), Some(request)) = (&self.installer, installer::parse_query(query)) {
+            return installer.search(&request);
+        }
+
         let mut candidates = provider::candidates(query);
         candidates.extend(self.apps.search(query, &self.scorer));
-        candidates.extend(self.index.search(query, &self.scorer));
+        let index = self.index.read().unwrap_or_else(PoisonError::into_inner);
+        candidates.extend(index.search(query, &self.scorer));
         for outcome in plugin_results {
             let source = Source::Plugin {
                 id: outcome.plugin_id.clone(),
@@ -144,6 +174,8 @@ impl SearchEngine {
                     source: source.clone(),
                     score,
                     item,
+                    command: None,
+                    wrap: false,
                 });
             }
         }
@@ -278,6 +310,8 @@ mod tests {
             source: Source::Builtin,
             score: 0.5,
             item: item("a", "t", None, Action::CopyText { value: "secret".into() }),
+            command: None,
+            wrap: false,
         };
         let json = serde_json::to_string(&candidate.view()).unwrap();
         assert!(!json.contains("secret"));

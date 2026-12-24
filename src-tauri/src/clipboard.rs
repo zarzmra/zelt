@@ -73,7 +73,7 @@ impl ClipboardHistory {
         } else {
             "No matching clipboard entries"
         };
-        let hint = "Text you copy while the launcher runs appears here";
+        let hint = "Text you copy while Zelt runs appears here";
         vec![candidate(0, message.into(), hint.into(), 0.99, Action::None)]
     }
 }
@@ -95,6 +95,8 @@ fn candidate(index: usize, title: String, subtitle: String, score: f64, action: 
             action,
             valid: None,
         },
+        command: None,
+        wrap: false,
     }
 }
 

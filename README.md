@@ -25,6 +25,10 @@ Firefox.
 The index is kept in memory and rescanned in the background, so newly installed
 apps show up without a restart.
 
+Apps show their own icons where Zelt can read them, and a letter badge
+otherwise. On Linux, icons are looked up in the hicolor, Adwaita, Papirus and
+Breeze themes and in `pixmaps`, not necessarily in your selected theme.
+
 ### Clipboard history
 
 Type `clip` or `cb` to see the last 25 texts you copied, newest first. Add words
@@ -35,6 +39,43 @@ to filter (`cb invoice`). `Enter` copies the entry back, ready to paste.
 - Everything copied as text is recorded, **including passwords**. To turn the
   history off, set `"clipboard_history": false` in `user.json`.
 - Texts over 64 KiB are skipped.
+
+## Installing plugins
+
+Type this into Zelt:
+
+```
+install <owner/repo>
+```
+
+1. `Enter` downloads the default branch of `github.com/owner/repo` and checks its
+   `manifest.json`. Nothing from the repository runs.
+2. Zelt shows the command the plugin will run, which queries it receives and
+   the permissions it asks for. **Cancel** is selected by default.
+3. Choose **Install and enable**. The plugin works immediately, without a
+   restart.
+
+| Type this | To |
+|---|---|
+| `install <owner/repo>` | Download a plugin and review it |
+| `plugins` | List plugins and where they came from |
+| `uninstall <plugin-id>` | Remove a plugin you installed, after confirming |
+
+To be installable, a repository must be public and have `manifest.json` at its
+root (at most 10 MiB to download, 20 MiB unpacked, and no symbolic links). To
+update a plugin, uninstall it and install it again. Bundled plugins cannot be
+removed.
+
+Installed plugins live in the `plugins` folder of Zelt's data directory:
+
+| System | Location |
+|---|---|
+| Linux | `~/.local/share/io.github.zarzmra.zelt/plugins` |
+| macOS | `~/Library/Application Support/io.github.zarzmra.zelt/plugins` |
+| Windows | `%APPDATA%\io.github.zarzmra.zelt\plugins` |
+
+**A plugin is a program that runs with your account's access**, whatever
+permissions it declares. Only install code you trust.
 
 ## Highlights
 
@@ -87,17 +128,17 @@ Press `Alt+Space`, then type:
 
 | Key | Action |
 |---|---|
-| `Alt+Space` | Show or hide the launcher |
+| `Alt+Space` | Show or hide Zelt |
 | `↑` / `↓` | Move the selection |
 | `Enter` | Activate the selected result |
-| `Esc` | Hide the launcher |
+| `Esc` | Hide Zelt |
 
 If the system refuses the global shortcut (for example on a Wayland session
 without a shortcuts portal), the window opens at startup instead.
 
 ## Creating a plugin
 
-A plugin is a directory with a `manifest.json` and a program. The launcher
+A plugin is a directory with a `manifest.json` and a program. Zelt
 starts the program on the first matching query and exchanges one JSON object
 per line with it.
 
@@ -139,7 +180,7 @@ for line in sys.stdin:
 Run it, then type `rev hello`:
 
 ```sh
-LAUNCHER_PLUGINS_DIR="$PWD/my-plugins" npx tauri dev
+ZELT_PLUGINS_DIR="$PWD/my-plugins" npx tauri dev
 ```
 
 The variable replaces the default plugin directory (`src-tauri/plugins/` in

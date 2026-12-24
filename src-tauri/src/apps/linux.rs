@@ -2,7 +2,7 @@
 //!
 //! `Exec` lines are split into an argv vector here and never handed to a shell.
 
-use super::{walk, App, Launch};
+use super::{walk, App, IconSource, Launch};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
@@ -149,6 +149,9 @@ fn parse(id: &str, path: &Path, text: &str, session: &Session) -> Option<App> {
         name,
         keywords,
         launch,
+        icon: get("Icon")
+            .filter(|i| !i.is_empty())
+            .map(|i| IconSource::Theme(i.to_owned())),
     })
 }
 
@@ -176,7 +179,7 @@ fn unescape(value: &str) -> String {
 }
 
 /// Splits an `Exec` value into argv. Returns `None` if it is empty or has an
-/// unterminated quote. File and URL field codes are dropped: the launcher never
+/// unterminated quote. File and URL field codes are dropped: Zelt never
 /// passes documents.
 fn parse_exec(exec: &str, name: &str, path: &Path) -> Option<Vec<OsString>> {
     let mut argv = Vec::new();

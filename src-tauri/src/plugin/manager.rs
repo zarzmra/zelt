@@ -3,12 +3,12 @@
 //! * Manifests under the plugins directory are validated at startup; invalid
 //!   ones are recorded in `rejected` and skipped.
 //! * A plugin process is started lazily on the first query routed to it and is
-//!   sent `launcher.shutdown` whenever the launcher window closes.
+//!   sent `launcher.shutdown` whenever the Zelt window closes.
 //! * A plugin that times out is killed and started again by a later query, so a
 //!   slow cold start never disables it.
 //! * A plugin that crashes, overflows its output budget or breaks the protocol
 //!   is killed and marked unavailable for the rest of the session.
-//! * The launcher itself is never affected by either.
+//! * Zelt itself is never affected by either.
 
 use super::manifest::{self, LoadedPlugin, SandboxLevel, MANIFEST_FILE};
 use super::protocol::{
@@ -19,7 +19,6 @@ use super::sandbox;
 use crate::security::CapabilityRegistry;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashSet;
 use std::fmt;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -27,7 +26,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{
+    Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError,
+};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -81,9 +82,12 @@ pub struct QueryOutcome {
 }
 
 pub struct PluginHost {
-    entries: Vec<Entry>,
+    /// Shared so queries can run while plugins are added or removed.
+    entries: RwLock<Vec<Arc<Entry>>>,
     rejected: Vec<RejectedPlugin>,
     launcher_version: String,
+    registry: CapabilityRegistry,
+    confirmed_unsandboxed: Vec<String>,
 }
 
 impl PluginHost {
@@ -94,6 +98,20 @@ impl PluginHost {
         launcher_version: &str,
         confirmed_unsandboxed: &[String],
     ) -> Self {
+        let mut host = Self {
+            entries: RwLock::default(),
+            rejected: Vec::new(),
+            launcher_version: launcher_version.to_owned(),
+            registry: registry.clone(),
+            confirmed_unsandboxed: confirmed_unsandboxed.to_vec(),
+        };
+        host.load_dir(dir);
+        host
+    }
+
+    /// Loads every `dir/*/manifest.json`. Plugins already loaded win over
+    /// later ones with the same id.
+    pub fn load_dir(&mut self, dir: &Path) {
         let mut candidates: Vec<PathBuf> = match fs::read_dir(dir) {
             Ok(read_dir) => read_dir
                 .filter_map(Result::ok)
@@ -107,44 +125,88 @@ impl PluginHost {
         };
         candidates.sort();
 
-        let mut entries = Vec::new();
-        let mut rejected = Vec::new();
-        let mut seen_ids = HashSet::new();
         for path in candidates {
             if !path.join(MANIFEST_FILE).exists() {
                 continue;
             }
-            match manifest::load(&path, registry, launcher_version) {
-                Ok(plugin) if !seen_ids.insert(plugin.manifest.id.clone()) => {
-                    rejected.push(RejectedPlugin {
-                        dir: path.display().to_string(),
-                        error: format!("duplicate plugin id {:?}", plugin.manifest.id),
-                    });
-                }
-                Ok(plugin) => {
-                    let confirmed = confirmed_unsandboxed.contains(&plugin.manifest.id);
-                    entries.push(Entry::new(plugin, confirmed, launcher_version));
-                }
-                Err(err) => rejected.push(RejectedPlugin {
+            if let Err(error) = self.add(&path) {
+                self.rejected.push(RejectedPlugin {
                     dir: path.display().to_string(),
-                    error: err.to_string(),
-                }),
+                    error,
+                });
             }
         }
+    }
 
-        Self {
-            entries,
-            rejected,
-            launcher_version: launcher_version.to_owned(),
+    /// Validates the plugin in `dir` and makes it available at once.
+    pub fn add(&self, dir: &Path) -> Result<LoadedPlugin, String> {
+        let plugin = manifest::load(dir, &self.registry, &self.launcher_version)
+            .map_err(|e| e.to_string())?;
+        let id = plugin.manifest.id.clone();
+        let mut entries = self.write();
+        if entries.iter().any(|entry| entry.id() == id) {
+            return Err(format!("duplicate plugin id {id:?}"));
         }
+        let confirmed = self.confirmed_unsandboxed.contains(&id);
+        entries.push(Arc::new(Entry::new(
+            plugin.clone(),
+            confirmed,
+            &self.launcher_version,
+        )));
+        Ok(plugin)
+    }
+
+    /// Stops the plugin and forgets it. Its files are left alone.
+    pub fn remove(&self, id: &str) -> bool {
+        let removed = {
+            let mut entries = self.write();
+            let index = entries.iter().position(|entry| entry.id() == id);
+            index.map(|index| entries.remove(index))
+        };
+        let Some(entry) = removed else {
+            return false;
+        };
+        entry.shutdown("uninstalled");
+        // A query already holding this entry must not start it again.
+        *entry.lock() = State::Unavailable("plugin was uninstalled".into());
+        true
+    }
+
+    pub fn get(&self, id: &str) -> Option<LoadedPlugin> {
+        self.entry(id).map(|entry| entry.plugin.clone())
+    }
+
+    pub fn is_confirmed_unsandboxed(&self, id: &str) -> bool {
+        self.confirmed_unsandboxed.iter().any(|c| c == id)
+    }
+
+    pub fn registry(&self) -> &CapabilityRegistry {
+        &self.registry
+    }
+
+    fn read(&self) -> RwLockReadGuard<'_, Vec<Arc<Entry>>> {
+        self.entries.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn write(&self) -> RwLockWriteGuard<'_, Vec<Arc<Entry>>> {
+        self.entries.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The current entries, without holding the lock while they are used.
+    fn snapshot(&self) -> Vec<Arc<Entry>> {
+        self.read().clone()
+    }
+
+    fn entry(&self, id: &str) -> Option<Arc<Entry>> {
+        self.read().iter().find(|entry| entry.id() == id).cloned()
     }
 
     pub fn launcher_version(&self) -> &str {
         &self.launcher_version
     }
 
-    pub fn plugins(&self) -> impl Iterator<Item = &LoadedPlugin> {
-        self.entries.iter().map(|entry| &entry.plugin)
+    pub fn plugins(&self) -> Vec<LoadedPlugin> {
+        self.read().iter().map(|entry| entry.plugin.clone()).collect()
     }
 
     pub fn rejected(&self) -> &[RejectedPlugin] {
@@ -152,7 +214,7 @@ impl PluginHost {
     }
 
     pub fn list(&self) -> Vec<PluginMeta> {
-        self.entries.iter().map(Entry::meta).collect()
+        self.snapshot().iter().map(|entry| entry.meta()).collect()
     }
 
     /// Routes `raw` to every plugin whose trigger matches (or which has no
@@ -165,9 +227,10 @@ impl PluginHost {
             return Vec::new();
         }
 
-        let targets: Vec<(&Entry, Option<&str>)> = self
-            .entries
+        let entries = self.snapshot();
+        let targets: Vec<(&Entry, Option<&str>)> = entries
             .iter()
+            .map(Arc::as_ref)
             .filter(|entry| entry.declares(CAP_QUERY))
             .filter_map(|entry| {
                 let triggers = &entry.plugin.manifest.triggers;
@@ -210,9 +273,7 @@ impl PluginHost {
         modifiers: &Value,
     ) -> Result<(), String> {
         let entry = self
-            .entries
-            .iter()
-            .find(|entry| entry.plugin.manifest.id == plugin_id)
+            .entry(plugin_id)
             .ok_or_else(|| format!("unknown plugin {plugin_id:?}"))?;
         if !entry.declares(CAP_EXECUTE) {
             return Err(format!(
@@ -238,7 +299,7 @@ impl PluginHost {
     /// their next query. Blocking: call from a background thread on hot paths.
     pub fn shutdown_all(&self, reason: &str) {
         thread::scope(|scope| {
-            for entry in &self.entries {
+            for entry in self.snapshot() {
                 scope.spawn(move || entry.shutdown(reason));
             }
         });
@@ -288,7 +349,7 @@ enum State {
     /// Starts on the next query.
     Idle,
     Running(Running),
-    /// Failed in a way that disables it until the launcher restarts.
+    /// Failed in a way that disables it until Zelt restarts.
     Unavailable(String),
 }
 

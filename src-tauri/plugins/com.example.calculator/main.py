@@ -1,4 +1,4 @@
-"""Calculator plugin for the launcher (JSON-over-stdio, one JSON object per line).
+"""Calculator plugin for Zelt (JSON-over-stdio, one JSON object per line).
 
 Expressions are parsed with `ast` and evaluated by a small whitelist-based
 interpreter. Python's `eval` is never used: it is not a safe way to run

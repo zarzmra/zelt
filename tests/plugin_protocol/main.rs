@@ -5,10 +5,10 @@
 //! way the host promises to survive. Python 3 is required; the tests skip
 //! themselves when it is missing.
 
-use launcher_lib::plugin::manager::PluginStatus;
-use launcher_lib::plugin::protocol::Action;
-use launcher_lib::plugin::PluginHost;
-use launcher_lib::security::CapabilityRegistry;
+use zelt_lib::plugin::manager::PluginStatus;
+use zelt_lib::plugin::protocol::Action;
+use zelt_lib::plugin::PluginHost;
+use zelt_lib::security::CapabilityRegistry;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -65,7 +65,7 @@ impl PluginRoot {
     fn new() -> Self {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "launcher-plugin-test-{}-{}",
+            "zelt-plugin-test-{}-{}",
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
@@ -154,8 +154,8 @@ fn bundled_calculator_is_discovered_and_valid() {
     let root = calculator_root();
     let host = discover(&root.0, &[]);
     assert!(host.rejected().is_empty(), "rejected: {:?}", host.rejected());
-    assert!(host.plugins().all(|p| p.manifest.timeout_ms == 15_000));
-    let ids: Vec<_> = host.plugins().map(|p| p.manifest.id.as_str()).collect();
+    assert!(host.plugins().iter().all(|p| p.manifest.timeout_ms == 15_000));
+    let ids: Vec<_> = host.plugins().into_iter().map(|p| p.manifest.id.clone()).collect();
     assert_eq!(ids, ["com.example.calculator"]);
     assert_eq!(only_status(&host).0, PluginStatus::Idle, "plugins start lazily");
 }
@@ -492,7 +492,7 @@ fn invalid_and_duplicate_plugins_are_rejected_without_affecting_good_ones() {
     fs::create_dir_all(root.0.join("not-a-plugin")).unwrap();
 
     let host = discover(&root.0, &[]);
-    let loaded: Vec<_> = host.plugins().map(|p| p.manifest.id.as_str()).collect();
+    let loaded: Vec<_> = host.plugins().into_iter().map(|p| p.manifest.id.clone()).collect();
     assert_eq!(loaded, ["good"]);
 
     let reasons: Vec<_> = host.rejected().iter().map(|r| r.error.as_str()).collect();
@@ -505,6 +505,6 @@ fn invalid_and_duplicate_plugins_are_rejected_without_affecting_good_ones() {
 #[test]
 fn a_missing_plugins_directory_is_not_fatal() {
     let host = discover(Path::new("/definitely/not/a/real/dir"), &[]);
-    assert_eq!(host.plugins().count(), 0);
+    assert_eq!(host.plugins().len(), 0);
     assert!(host.query("= 1", "s").is_empty());
 }

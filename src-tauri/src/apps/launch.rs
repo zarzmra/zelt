@@ -25,7 +25,7 @@ pub fn run(launch: &Launch) -> io::Result<()> {
             {
                 command.current_dir(dir);
             }
-            // Signals sent to the launcher's group must not close the app.
+            // Signals sent to Zelt's group must not close the app.
             #[cfg(unix)]
             std::os::unix::process::CommandExt::process_group(&mut command, 0);
             let mut child = command.spawn()?;

@@ -1,4 +1,4 @@
-# Technical Specification — Spotlight-Style Floating Launcher
+# Zelt Technical Specification — Spotlight-Style Floating Launcher
 
 **Project:** cross-platform floating launcher (Spotlight/Alfred style)
 **Stack:** Tauri v2 + Rust core + Vanilla TypeScript/CSS frontend
@@ -436,7 +436,7 @@ while True:
     "windows": [
       {
         "label": "main",
-        "title": "Launcher",
+        "title": "Zelt",
         "width": 600,
         "height": 120,
         "min_width": 400,
@@ -502,7 +502,8 @@ Notes:
 
 ### 5.5 Built-in Providers
 
-- **Applications.** An in-memory catalog built from `.desktop` entries (Linux), Start Menu and Program Files shortcuts (Windows) or application bundles (macOS). Only the host launches from it, without a shell; plugin `launch_app` actions stay unsupported.
+- **Applications.** An in-memory catalog built from `.desktop` entries (Linux), Start Menu and Program Files shortcuts (Windows) or application bundles (macOS). Only the host launches from it, without a shell; plugin `launch_app` actions stay unsupported. Icons are read from common icon themes (Linux), `.icns` files (macOS) or the shell (Windows).
+- **Plugin installer.** `install <owner/repo>` downloads the default branch into a staging directory, validates `manifest.json` and shows its command, triggers and permissions. Only an explicit confirmation moves it into the plugins directory and loads it. `plugins` lists, and `uninstall <id>` removes after confirming. These queries never reach plugins. Protocol names keep the `launcher.` prefix for compatibility.
 - **Clipboard history.** The last 25 copied texts (at most 64 KiB each), polled every 500 ms and kept in memory. Queries starting with the word `clip` or `cb` are answered by it alone and never reach plugins. Disabled with `clipboard_history: false`.
 
 ---
@@ -513,8 +514,8 @@ Tauri commands exposed to the frontend:
 
 | Command | Direction | Params | Returns |
 |---------|-----------|--------|---------|
-| `launcher.show` | core → frontend (invoke) | none | `{ ok }` |
-| `launcher.hide` | invoke | none | `{ ok }` |
+| `zelt.show` | core → frontend (invoke) | none | `{ ok }` |
+| `window.hide` | invoke | none | `{ ok }` |
 | `search.query` | invoke | `{ query: string }` | `{ items: Item[], session_id: string }` |
 | `search.activate` | invoke | `{ item_id: string, session_id: string, modifiers: {...} }` | `{ ok }` |
 | `plugin.list` | invoke | none | `{ plugins: PluginMeta[] }` |
@@ -533,7 +534,7 @@ All data crosses the boundary as serde JSON; frontend types are generated to mat
 ## 7. Folder Structure
 
 ```
-launcher/                              # repository root
+zelt/                                  # repository root
 ├── AGENTS.md                          # project rules (read-only)
 ├── SPEC.md                            # this specification
 ├── README.md

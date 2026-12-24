@@ -12,7 +12,7 @@ export interface SearchInputHandlers {
 const DEBOUNCE_MS = 50;
 
 /**
- * Owns the text input: debouncing and the launcher's keyboard shortcuts
+ * Owns the text input: debouncing and Zelt's keyboard shortcuts
  * (Up, Down, Enter, Escape). Keys are listened for on the document so
  * navigation keeps working even if a click moved focus off the input.
  */
@@ -71,6 +71,8 @@ export class SearchInput {
         break;
       case "Enter":
         event.preventDefault();
+        // A held key must not walk through a confirmation.
+        if (event.repeat) break;
         this.handlers.onActivate({
           shift: event.shiftKey,
           ctrl: event.ctrlKey || event.metaKey,

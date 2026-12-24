@@ -128,6 +128,18 @@ body {
   cursor: default;
 }
 
+.result--wrap {
+  height: auto;
+  min-height: 56px;
+  padding-block: 8px;
+}
+
+.result--wrap .result__title,
+.result--wrap .result__subtitle {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .result[aria-selected="true"] {
   background: var(--selected);
 }

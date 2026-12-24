@@ -5,8 +5,8 @@ import { SearchInput } from "./search-input";
 import type { ActivateResponse, Modifiers, QueryResponse } from "./types";
 
 /** Window events emitted by the Rust core (src-tauri/src/window.rs). */
-const EVENT_SHOW = "launcher:show";
-const EVENT_HIDE = "launcher:hide";
+const EVENT_SHOW = "zelt:show";
+const EVENT_HIDE = "zelt:hide";
 
 /** How long the "Copied" badge stays up before the window hides. */
 const COPIED_MS = 450;
@@ -35,6 +35,8 @@ export class App {
   private lastHeight = 0;
   /** Pending hide that follows the "Copied" badge. */
   private copiedTimer: number | undefined;
+  /** An activation is running, such as a download. */
+  private busy = false;
 
   constructor() {
     this.list = new ResultsList(requireElement("results"), {
@@ -97,9 +99,7 @@ export class App {
     try {
       const response = await invoke<QueryResponse>("search_query", { query });
       if (ticket !== this.ticket) return; // a newer query or a hide superseded this one
-      this.sessionId = response.session_id;
-      this.list.setItems(response.items);
-      this.input.setActiveDescendant(this.list.selectedElementId);
+      this.show(response);
       this.setStatus(response.items.length === 0 ? "No results" : "");
     } catch (error) {
       if (ticket !== this.ticket) return;
@@ -113,8 +113,11 @@ export class App {
 
   private async activate(modifiers: Modifiers): Promise<void> {
     const item = this.list.selectedItem;
-    if (!item || !item.valid) return;
+    if (!item || !item.valid || this.busy) return;
+    this.busy = true;
     const ticket = this.ticket;
+    this.setStatus("");
+    this.setLoading(true);
     try {
       const response = await invoke<ActivateResponse>("search_activate", {
         itemId: item.id,
@@ -122,13 +125,27 @@ export class App {
         modifiers,
       });
       // The core leaves the window up after a copy so the badge can be seen.
-      if (ticket === this.ticket && item.action === "copy_text" && !response.hidden) {
+      if (ticket !== this.ticket) return; // typed or hidden meanwhile
+      if (response.view) {
+        this.show(response.view);
+        this.syncHeight();
+      } else if (item.action === "copy_text" && !response.hidden) {
         this.showCopied();
       }
     } catch (error) {
+      if (ticket !== this.ticket) return;
       this.setStatus(String(error));
       this.syncHeight();
+    } finally {
+      this.busy = false;
+      if (ticket === this.ticket) this.setLoading(false);
     }
+  }
+
+  private show(response: QueryResponse): void {
+    this.sessionId = response.session_id;
+    this.list.setItems(response.items, response.selected);
+    this.input.setActiveDescendant(this.list.selectedElementId);
   }
 
   private showCopied(): void {
@@ -147,7 +164,7 @@ export class App {
   }
 
   private async hide(): Promise<void> {
-    await invoke("launcher_hide");
+    await invoke("window_hide");
   }
 
   private setStatus(message: string): void {
@@ -163,6 +180,6 @@ export class App {
     const height = Math.ceil(this.shell.getBoundingClientRect().height);
     if (height === this.lastHeight) return;
     this.lastHeight = height;
-    void invoke("launcher_resize", { height });
+    void invoke("window_resize", { height });
   }
 }

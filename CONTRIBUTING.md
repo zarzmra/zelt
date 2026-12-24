@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in Launcher. This guide covers how to build a plugin
+Thanks for your interest in Zelt. This guide covers how to build a plugin
 and how to send changes to the project.
 
 ## License and CLA
@@ -18,7 +18,7 @@ sentence to the pull request description:
 A plugin is a program that reads one JSON request per line on stdin and writes
 one JSON response per line on stdout. Any language works.
 [SPEC.md](SPEC.md) section 4 describes the protocol design; this guide
-describes what the launcher does today.
+describes what Zelt does today.
 
 ### 1. Create the files
 
@@ -82,12 +82,19 @@ for line in sys.stdin:
 ### 2. Run it
 
 ```sh
-LAUNCHER_PLUGINS_DIR="$PWD/my-plugins" npx tauri dev
+ZELT_PLUGINS_DIR="$PWD/my-plugins" npx tauri dev
 ```
 
 Press `Alt+Space` and type `rev hello`. The variable replaces the default
 directory, so copy the calculator into `my-plugins` too if you want both.
 Without the variable, debug builds load `src-tauri/plugins/`.
+
+### Share it
+
+Put `manifest.json` at the root of a public GitHub repository. Anyone can then
+type `install owner/repo` in Zelt, review what it asks for and enable it. A
+script named directly in `entrypoint` (such as `./run.sh`) must be committed
+with its executable bit. The `id` must not clash with an installed plugin.
 
 ### Manifest fields
 
@@ -103,10 +110,10 @@ Without the variable, debug builds load `src-tauri/plugins/`.
 | `max_results` | no | Items kept per query. Default 10. |
 | `cwd` | no | Relative path inside the plugin directory. |
 | `sandbox` | no | `"strict"` (default) or `"none"`, which the user must confirm in `user.json`. |
-| `min_launcher_version` | no | Oldest launcher that can load the plugin. |
+| `min_launcher_version` | no | Oldest Zelt version that can load the plugin. |
 
 The manifest may be at most 64 KiB. Invalid plugins are skipped and the reason
-is printed to the launcher log.
+is printed to the Zelt log.
 
 ### Requests and responses
 
@@ -139,10 +146,10 @@ supported: activating them shows an error.
 ### Lifecycle and limits
 
 - A plugin starts on the first query routed to it and is shut down when the
-  launcher window hides, so keep startup cheap.
+  Zelt window hides, so keep startup cheap.
 - A timeout kills the process; a later query starts it again.
 - A crash, a line on stdout that is not a valid message, or more than 1 MiB on
-  stdout or stderr disables the plugin until the launcher restarts. The limit
+  stdout or stderr disables the plugin until Zelt restarts. The limit
   counts everything written while the process runs.
 - Use stderr for logs and flush stdout after every reply.
 - The environment holds only `PATH`, `HOME` and `LAUNCHER_PLUGIN_ID`
@@ -154,7 +161,7 @@ The operating system does not yet confine a plugin's file or network access, so
 users have to trust what they install. Declare only the capabilities you need,
 and never pass query text to a shell or to `eval`.
 
-## Contributing to the launcher
+## Contributing to Zelt
 
 ### Setup
 

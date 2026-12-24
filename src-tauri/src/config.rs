@@ -10,7 +10,7 @@ const CONFIG_FILE: &str = "user.json";
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UserConfig {
-    /// Hide the launcher window when it loses focus.
+    /// Hide the Zelt window when it loses focus.
     pub hide_on_blur: bool,
     /// Keep recently copied text in memory, shown by typing `clip` or `cb`.
     pub clipboard_history: bool,
@@ -35,7 +35,7 @@ pub fn config_path(dir: &Path) -> PathBuf {
 
 /// Loads the config from `dir`. A missing file yields the defaults; an
 /// unreadable or malformed file is reported on stderr and also yields the
-/// defaults, so a typo can never prevent the launcher from starting.
+/// defaults, so a typo can never prevent Zelt from starting.
 pub fn load(dir: Option<&Path>) -> UserConfig {
     let Some(dir) = dir else {
         return UserConfig::default();

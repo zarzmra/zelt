@@ -10,19 +10,25 @@ export interface ItemView {
   score: number;
   /** False means the item is shown grayed out and cannot be activated. */
   valid: boolean;
-  /** Plugin name, or "launcher" for built-in results. */
+  /** Plugin name, or "Zelt" for built-in results. */
   source: string;
   action: string;
+  /** Show the whole text instead of truncating it. */
+  wrap: boolean;
 }
 
 export interface QueryResponse {
   items: ItemView[];
   session_id: string;
+  /** Index of the row that starts selected. */
+  selected: number;
 }
 
 export interface ActivateResponse {
   ok: boolean;
   hidden: boolean;
+  /** Rows that replace the current results. */
+  view: QueryResponse | null;
 }
 
 export interface Modifiers {

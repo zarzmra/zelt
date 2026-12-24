@@ -8,8 +8,10 @@
 //! host-side session. Anything a plugin asks for is validated again here.
 
 use crate::config::UserConfig;
+use crate::installer::HostCommand;
 use crate::plugin::manager::{PluginMeta, RejectedPlugin};
 use crate::plugin::protocol::Action;
+use crate::search::index::Index;
 use crate::search::{Candidate, ItemView, Source};
 use crate::security::{self, CapabilityRegistry};
 use crate::state::{lock, AppState};
@@ -30,6 +32,8 @@ const MAX_QUERY_BYTES: usize = 1024;
 pub struct QueryResponse {
     pub items: Vec<ItemView>,
     pub session_id: String,
+    /// Index of the row that starts selected.
+    pub selected: usize,
 }
 
 #[derive(Debug, Default, Clone, Copy, Deserialize)]
@@ -43,8 +47,10 @@ pub struct Modifiers {
 #[derive(Debug, Serialize)]
 pub struct ActivateResponse {
     pub ok: bool,
-    /// Whether the launcher window was hidden as a result.
+    /// Whether the Zelt window was hidden as a result.
     pub hidden: bool,
+    /// Rows that replace the current results.
+    pub view: Option<QueryResponse>,
 }
 
 #[derive(Debug, Serialize)]
@@ -54,13 +60,13 @@ pub struct PluginListResponse {
 }
 
 #[tauri::command]
-pub async fn launcher_hide(app: AppHandle) -> Result<(), String> {
+pub async fn window_hide(app: AppHandle) -> Result<(), String> {
     window::hide(&app);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn launcher_resize(app: AppHandle, height: f64) -> Result<(), String> {
+pub async fn window_resize(app: AppHandle, height: f64) -> Result<(), String> {
     window::set_height(&app, height)
 }
 
@@ -88,15 +94,30 @@ pub async fn search_query(state: State<'_, AppState>, query: String) -> Result<Q
     .await
     .map_err(|e| e.to_string())?;
 
-    let items: Vec<ItemView> = candidates.iter().map(Candidate::view).collect();
+    Ok(publish(&state, ticket, session_id, candidates, 0))
+}
 
+/// Makes `candidates` the activatable results, unless a newer query already
+/// did, and returns what the webview needs to show them.
+fn publish(
+    state: &AppState,
+    ticket: u64,
+    session_id: String,
+    candidates: Vec<Candidate>,
+    selected: usize,
+) -> QueryResponse {
+    let items: Vec<ItemView> = candidates.iter().map(Candidate::view).collect();
     let mut session = lock(&state.session);
     if ticket > session.ticket {
         session.ticket = ticket;
         session.id = session_id.clone();
         session.items = candidates.into_iter().map(|c| (c.id.clone(), c)).collect();
     }
-    Ok(QueryResponse { items, session_id })
+    QueryResponse {
+        items,
+        session_id,
+        selected,
+    }
 }
 
 #[tauri::command]
@@ -116,6 +137,15 @@ pub async fn search_activate(
     };
     if !candidate.item.is_valid() {
         return Err("this result is not available".into());
+    }
+
+    if let Some(command) = candidate.command.clone() {
+        let view = run_command(&state, command).await?;
+        return Ok(ActivateResponse {
+            ok: true,
+            hidden: false,
+            view: Some(view),
+        });
     }
 
     let hide = match &candidate.item.action {
@@ -162,7 +192,31 @@ pub async fn search_activate(
     if hide {
         window::hide(&app);
     }
-    Ok(ActivateResponse { ok: true, hidden: hide })
+    Ok(ActivateResponse {
+        ok: true,
+        hidden: hide,
+        view: None,
+    })
+}
+
+/// Runs an installer command and reloads the plugin index.
+async fn run_command(state: &AppState, command: HostCommand) -> Result<QueryResponse, String> {
+    let installer = state
+        .engine
+        .installer()
+        .map(Arc::clone)
+        .ok_or("the plugin installer is not available")?;
+    // Taken now, so a query typed during a download wins over this view.
+    let ticket = state.next_ticket.fetch_add(1, Ordering::Relaxed);
+    let view = tauri::async_runtime::spawn_blocking(move || installer.run(&command))
+        .await
+        .map_err(|e| e.to_string())?;
+    state
+        .engine
+        .set_index(Index::from_plugins(&state.host.plugins()));
+    let view = view?;
+    let session_id = Uuid::new_v4().to_string();
+    Ok(publish(state, ticket, session_id, view.rows, view.selected))
 }
 
 #[tauri::command]

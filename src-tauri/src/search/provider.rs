@@ -24,6 +24,8 @@ pub fn open_url(raw: &str) -> Option<Candidate> {
             action: Action::OpenUrl { url: url.to_owned() },
             valid: None,
         },
+        command: None,
+        wrap: false,
     })
 }
 

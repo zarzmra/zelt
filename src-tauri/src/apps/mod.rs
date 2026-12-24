@@ -1,12 +1,18 @@
-//! Built-in application launcher: an in-memory catalog of installed
+//! Built-in application launching: an in-memory catalog of installed
 //! applications with fuzzy search.
 //!
 //! Applications are launched only by id from this catalog, so neither the
 //! webview nor a plugin can name a program to run.
 
 mod bundles;
+mod icons;
 mod launch;
 mod linux;
+#[cfg(windows)]
+mod windows_icon;
+
+pub use icons::IconSource;
+use icons::IconCache;
 
 use crate::plugin::protocol::{Action, Item};
 use crate::search::scorer::Scorer;
@@ -21,7 +27,7 @@ use std::time::{Duration, Instant};
 
 const MAX_APPS: usize = 2000;
 const MAX_RESULTS: usize = 8;
-/// How old the catalog may get before showing the launcher rescans it.
+/// How old the catalog may get before showing Zelt rescans it.
 const STALE_AFTER: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +48,7 @@ pub struct App {
     pub detail: Option<String>,
     pub keywords: Vec<String>,
     pub launch: Launch,
+    pub icon: Option<IconSource>,
 }
 
 #[derive(Default)]
@@ -49,6 +56,7 @@ pub struct AppCatalog {
     apps: RwLock<Arc<Vec<App>>>,
     scanned_at: RwLock<Option<Instant>>,
     scanning: AtomicBool,
+    icons: IconCache,
 }
 
 impl AppCatalog {
@@ -83,6 +91,8 @@ impl AppCatalog {
             let mut apps = scan_installed();
             apps.truncate(MAX_APPS);
             catalog.replace(apps);
+            // Icons may have changed with an update.
+            catalog.icons.clear();
             catalog.scanning.store(false, Ordering::SeqCst);
         });
     }
@@ -97,7 +107,16 @@ impl AppCatalog {
             .collect();
         matches.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
         matches.truncate(MAX_RESULTS);
-        matches.into_iter().map(|(score, app)| candidate(app, score)).collect()
+        matches
+            .into_iter()
+            .map(|(score, app)| {
+                let icon = app
+                    .icon
+                    .as_ref()
+                    .and_then(|source| self.icons.get(&app.id, source));
+                candidate(app, score, icon)
+            })
+            .collect()
     }
 
     /// Starts the application with this id.
@@ -136,7 +155,7 @@ fn rank(needle: &str, query: &str, app: &App, scorer: &Scorer) -> Option<f64> {
     by_name.into_iter().chain(by_keyword).max_by(f64::total_cmp)
 }
 
-fn candidate(app: &App, score: f64) -> Candidate {
+fn candidate(app: &App, score: f64, icon: Option<String>) -> Candidate {
     let id = format!("app:{}", app.id);
     Candidate {
         id: id.clone(),
@@ -146,7 +165,7 @@ fn candidate(app: &App, score: f64) -> Candidate {
             id,
             title: app.name.clone(),
             subtitle: Some(app.detail.clone().unwrap_or_else(|| "Application".into())),
-            icon: None,
+            icon,
             preview: None,
             score: Some(score),
             keywords: Vec::new(),
@@ -155,6 +174,8 @@ fn candidate(app: &App, score: f64) -> Candidate {
             },
             valid: None,
         },
+        command: None,
+        wrap: false,
     }
 }
 
@@ -204,7 +225,7 @@ mod test_dir {
         pub fn new() -> Self {
             static COUNTER: AtomicU32 = AtomicU32::new(0);
             let dir = std::env::temp_dir().join(format!(
-                "launcher-apps-test-{}-{}",
+                "zelt-apps-test-{}-{}",
                 std::process::id(),
                 COUNTER.fetch_add(1, Ordering::Relaxed)
             ));
@@ -244,6 +265,7 @@ mod tests {
                 argv: vec!["definitely-not-installed-xyz".into()],
                 cwd: None,
             },
+            icon: None,
         }
     }
 

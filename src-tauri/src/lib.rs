@@ -1,4 +1,4 @@
-//! Spotlight-style floating launcher: Rust core.
+//! Zelt, a Spotlight-style floating launcher: Rust core.
 //!
 //! The core owns the window, the global hotkey, the search engine and the
 //! plugin sandbox. The webview only renders results and forwards input.
@@ -8,6 +8,7 @@ pub mod clipboard;
 pub mod commands;
 pub mod config;
 pub mod hotkey;
+pub mod installer;
 pub mod plugin;
 pub mod search;
 pub mod security;
@@ -16,6 +17,7 @@ pub mod window;
 
 use apps::AppCatalog;
 use clipboard::ClipboardHistory;
+use installer::Installer;
 use plugin::PluginHost;
 use search::index::Index;
 use search::SearchEngine;
@@ -43,13 +45,14 @@ fn watch_clipboard(app: AppHandle, history: Arc<ClipboardHistory>) {
     });
 }
 
-/// Directory scanned for plugins.
+/// Directory of the plugins that ship with Zelt. Plugins the user installs live
+/// in the app data directory.
 ///
-/// `LAUNCHER_PLUGINS_DIR` overrides everything. Debug builds read
+/// `ZELT_PLUGINS_DIR` overrides it. Debug builds read
 /// `src-tauri/plugins` from the source tree; release builds read the bundled
 /// resource directory.
 fn plugins_dir(app: &AppHandle) -> PathBuf {
-    if let Some(dir) = std::env::var_os("LAUNCHER_PLUGINS_DIR") {
+    if let Some(dir) = std::env::var_os("ZELT_PLUGINS_DIR") {
         return PathBuf::from(dir);
     }
     if cfg!(debug_assertions) {
@@ -74,12 +77,21 @@ pub fn run() {
             let registry = Arc::new(CapabilityRegistry::builtin());
 
             let plugins_dir = plugins_dir(&handle);
-            let host = Arc::new(PluginHost::discover(
+            let mut host = PluginHost::discover(
                 &plugins_dir,
                 &registry,
                 env!("CARGO_PKG_VERSION"),
                 &config.confirmed_unsandboxed_plugins,
-            ));
+            );
+            // Without a data directory the installer is unavailable.
+            let data_dir = handle.path().app_data_dir().ok();
+            if let Some(data_dir) = &data_dir {
+                let installed = data_dir.join("plugins");
+                if installed.is_dir() {
+                    host.load_dir(&installed);
+                }
+            }
+            let host = Arc::new(host);
             for rejected in host.rejected() {
                 eprintln!("[plugins] skipped {}: {}", rejected.dir, rejected.error);
             }
@@ -91,14 +103,19 @@ pub fn run() {
             if let Some(history) = &history {
                 watch_clipboard(handle.clone(), Arc::clone(history));
             }
-            let engine = Arc::new(SearchEngine::with_builtins(
-                Index::from_plugins(host.plugins()),
+            let mut engine = SearchEngine::with_builtins(
+                Index::from_plugins(&host.plugins()),
                 catalog,
                 history,
-            ));
+            );
+            if let Some(data_dir) = &data_dir {
+                engine = engine
+                    .with_installer(Arc::new(Installer::new(data_dir, Arc::clone(&host))));
+            }
+            let engine = Arc::new(engine);
             app.manage(AppState::new(host, engine, registry, config));
 
-            // A launcher that starts hidden and cannot be summoned is useless:
+            // An app that starts hidden and cannot be summoned is useless:
             // if the hotkey cannot be registered, show the window instead.
             if let Err(err) = hotkey::register(&handle) {
                 eprintln!("[hotkey] cannot register Alt+Space: {err}");
@@ -114,15 +131,15 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            commands::launcher_hide,
-            commands::launcher_resize,
+            commands::window_hide,
+            commands::window_resize,
             commands::search_query,
             commands::search_activate,
             commands::plugin_list,
             commands::config_read,
         ])
         .build(tauri::generate_context!())
-        .expect("failed to build the launcher application");
+        .expect("failed to build the Zelt application");
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {

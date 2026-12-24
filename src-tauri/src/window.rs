@@ -11,8 +11,8 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewW
 
 pub const MAIN_LABEL: &str = "main";
 /// Emitted to the webview right after the window is shown / hidden.
-pub const EVENT_SHOW: &str = "launcher:show";
-pub const EVENT_HIDE: &str = "launcher:hide";
+pub const EVENT_SHOW: &str = "zelt:show";
+pub const EVENT_HIDE: &str = "zelt:hide";
 
 /// Distance of the window top from the screen top, as a share of its height.
 const TOP_OFFSET_RATIO: f64 = 0.18;

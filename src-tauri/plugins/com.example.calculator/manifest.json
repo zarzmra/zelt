@@ -4,7 +4,7 @@
   "name": "Calculator",
   "version": "1.0.0",
   "description": "Evaluate arithmetic expressions.",
-  "author": "Launcher contributors",
+  "author": "Zelt contributors",
   "entrypoint": ["python3", "main.py"],
   "cwd": ".",
   "language": "python",

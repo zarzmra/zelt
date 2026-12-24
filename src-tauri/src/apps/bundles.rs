@@ -1,7 +1,7 @@
 //! macOS application bundles and Windows shortcuts: both are found by file
 //! extension and named after the file.
 
-use super::{walk, App, Launch};
+use super::{walk, App, IconSource, Launch};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -31,21 +31,27 @@ pub fn windows_dirs() -> Vec<(PathBuf, usize)> {
 }
 
 pub fn scan_macos(dirs: &[PathBuf]) -> Vec<App> {
-    collect(dirs.iter().flat_map(|dir| walk(dir, "app", 3)), |path| Launch::Command {
-        argv: vec![OsString::from("/usr/bin/open"), path.into()],
-        cwd: None,
+    collect(dirs.iter().flat_map(|dir| walk(dir, "app", 3)), |path| {
+        let launch = Launch::Command {
+            argv: vec![OsString::from("/usr/bin/open"), path.clone().into()],
+            cwd: None,
+        };
+        (launch, IconSource::Bundle(path))
     })
 }
 
 pub fn scan_windows(dirs: &[(PathBuf, usize)]) -> Vec<App> {
     collect(
         dirs.iter().flat_map(|(dir, depth)| walk(dir, "lnk", *depth)),
-        Launch::Shortcut,
+        |path| (Launch::Shortcut(path.clone()), IconSource::Shortcut(path)),
     )
 }
 
 /// One app per file name; earlier paths win. Uninstallers are left out.
-fn collect(paths: impl Iterator<Item = PathBuf>, launch: impl Fn(PathBuf) -> Launch) -> Vec<App> {
+fn collect(
+    paths: impl Iterator<Item = PathBuf>,
+    target: impl Fn(PathBuf) -> (Launch, IconSource),
+) -> Vec<App> {
     let mut seen = HashSet::new();
     paths
         .filter_map(|path| {
@@ -54,12 +60,15 @@ fn collect(paths: impl Iterator<Item = PathBuf>, launch: impl Fn(PathBuf) -> Lau
             if lower.starts_with("uninstall") || !seen.insert(lower) {
                 return None;
             }
+            let id = path.to_string_lossy().into_owned();
+            let (launch, icon) = target(path);
             Some(App {
-                id: path.to_string_lossy().into_owned(),
+                id,
                 name,
                 detail: None,
                 keywords: Vec::new(),
-                launch: launch(path),
+                launch,
+                icon: Some(icon),
             })
         })
         .collect()
