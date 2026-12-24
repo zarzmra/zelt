@@ -26,7 +26,7 @@ Design principles:
 
 - Cross-platform: Windows 10+, macOS 12+, Linux (X11/Wayland).
 - Global `Alt+Space` toggle, even when another app is focused.
-- Frameless, transparent, blurred-background floating bar.
+- Frameless, transparent, opaque floating bar.
 - JSON-over-stdio plugin protocol usable from any language.
 - Fuzzy-scored results with sub-16 ms render latency on typical hardware.
 - Capability-based plugin sandboxing; no arbitrary shell execution.
@@ -93,7 +93,7 @@ Every plugin lives in its own directory under `src-tauri/plugins/<plugin-id>/` a
     "fs_write": [],
     "env": []
   },
-  "timeout_ms": 5000,
+  "timeout_ms": 15000,
   "max_results": 10,
   "sandbox": "strict",
   "icon": "builtin:calculator",
@@ -114,7 +114,7 @@ Every plugin lives in its own directory under `src-tauri/plugins/<plugin-id>/` a
 | `keywords` | string[] | No | Additional match terms for the built-in index. |
 | `capabilities` | string[] | No | Declared capabilities the plugin implements. |
 | `permissions` | object | No | Capability-based permission grants (see 4.5). |
-| `timeout_ms` | u64 | No | Per-call timeout; default 5000. |
+| `timeout_ms` | u64 | No | Per-call timeout, including `launcher.initialize`; default 15000. |
 | `max_results` | u64 | No | Cap on results the host accepts per query. |
 | `sandbox` | "strict" \| "none" | No | Sandbox level; default "strict". "none" requires user confirmation. |
 | `icon` | string | No | `builtin:<name>`, file path inside plugin dir, or data URI. |
@@ -216,11 +216,11 @@ Response result:
   "methods": ["launcher.query", "launcher.execute"],
   "triggers": ["=", "calc"],
   "max_results": 10,
-  "timeout_ms": 5000
+  "timeout_ms": 15000
 }
 ```
 
-If the plugin replies with `ok: false` or does not respond within `timeout_ms`, the host terminates the process and disables the plugin.
+If the plugin does not respond within `timeout_ms`, the host terminates the process and starts it again on a later query. A reply with `ok: false` fails only that request.
 
 #### `launcher.query` (host → plugin)
 
@@ -373,7 +373,7 @@ Per AGENTS.md: sandbox external plugins; never execute arbitrary shell commands 
 2. Each manifest is validated; invalid plugins are logged and skipped.
 3. Plugins are lazily started on first matching query (or at startup if `triggers` is empty and the plugin wants global fallback).
 4. On `Alt+Space` hide or quit, host sends `launcher.shutdown` to all running plugins.
-5. Plugin crashes do not crash the launcher; the host marks the plugin unavailable for the session.
+5. Plugin crashes do not crash the launcher; the host marks the plugin unavailable for the session. A timeout is not a crash: the plugin is retried on a later query.
 
 ### 4.8 Example Plugin Walkthrough
 
@@ -450,7 +450,6 @@ while True:
         "focus": true,
         "visible": false,
         "position": { "x": "center", "y": "center-top" },
-        "blur": true,
         "background": "#00000000",
         "accept_first_mouse": true,
         "ignore_cursor_events": false
@@ -465,7 +464,7 @@ Notes:
 - `transparent: true` — transparent canvas; frontend paints its own backdrop.
 - `always_on_top: true` — floats above all other windows.
 - `skip_taskbar: true` — no taskbar/dock entry.
-- `blur: true` — background blur where the OS supports it (macOS vibrancy, Windows acrylic/Mica, Linux KWin/Gnome blur).
+- No background blur: the bar is painted opaque to keep GPU cost low on modest hardware.
 - `visible: false` — starts hidden; shown only via `Alt+Space`.
 - `position: center-top` — centered horizontally, near the top vertically (Spotlight-style). Exact offset defined in `window.rs`.
 
@@ -494,12 +493,12 @@ Notes:
 
 ### 5.4 Cross-Platform Window Notes
 
-| Platform | Backdrop blur | Taskbar skip | Hotkey caveats |
-|----------|---------------|--------------|----------------|
-| Windows | `DwmEnableBlurBehindWindow` / acrylic | `skip_taskbar` | Global shortcut via `user32.RegisterHotKey` |
-| macOS | `NSVisualEffectView` | `NSApplication.setActivationPolicy(.prohibited)` | Accessibility permissions may be needed for global hotkey |
-| Linux (X11) | `_NET_WM_WINDOW_OPACITY` + compositor blur | `_NET_SKIP_TASKBAR` | `xdot` / native global hotkey via `libkeybinder` or similar |
-| Linux (Wayland) | Compositor-dependent | `xdg-toplevel` | Global hotkey via compositor portal (fallback: only when focused) |
+| Platform | Taskbar skip | Hotkey caveats |
+|----------|--------------|----------------|
+| Windows | `skip_taskbar` | Global shortcut via `user32.RegisterHotKey` |
+| macOS | `NSApplication.setActivationPolicy(.prohibited)` | Accessibility permissions may be needed for global hotkey |
+| Linux (X11) | `_NET_SKIP_TASKBAR` | `xdot` / native global hotkey via `libkeybinder` or similar |
+| Linux (Wayland) | `xdg-toplevel` | Global hotkey via compositor portal (fallback: only when focused) |
 
 ---
 
@@ -583,7 +582,7 @@ launcher/                              # repository root
 │   ├── results-list.ts                # render result list, keyboard navigation
 │   ├── preview-panel.ts               # item detail preview
 │   ├── renderer.ts                    # DOM rendering, score-based sorting
-│   ├── styles.css                     # all styling; backdrop blur, transparent bar
+│   ├── styles.css                     # all styling; opaque bar on a transparent window
 │   ├── icons/                         # SVG icons (builtin:<name> resolution)
 │   └── types.ts                       # shared TS types mirroring Rust structs
 │
@@ -603,7 +602,7 @@ launcher/                              # repository root
 - **Tauri v2** with the `tauri` crate and `tauri-build` macro.
 - Frontend bundled with esbuild/tsc into a single JS + CSS artifact placed in `src-tauri/gen/` or per `tauri.conf.json` `distDir`.
 - Global shortcut `Alt+Space` requires the `global-shortcut` capability in `tauri.conf.json`.
-- Window transparency and blur require OS-specific feature flags handled in `window.rs`.
+- Window transparency requires OS-specific feature flags handled in `window.rs`.
 - Distribution: `.msi`/`.exe` (Windows), `.dmg` (macOS), `.deb`/`.AppImage` (linux).
 - Signing/notarization handled at release time, outside this spec.
 
@@ -614,7 +613,7 @@ launcher/                              # repository root
 1. **No arbitrary shell execution.** `entrypoint` is an argv array executed directly. Commands from plugins run only through the host's `command_allowlist` with placeholder substitution.
 2. **Capability-based sandbox.** Plugins declare capabilities in the manifest; unknown or undeclared capabilities are denied. `sandbox: "none"` requires explicit user confirmation persisted to config.
 3. **Input validation.** All plugin JSON is parsed with strict schema validation; malformed lines disconnect the plugin.
-4. **Resource limits.** Per-plugin timeouts (default 5 s), stdout/stderr caps (1 MB), max result count per query.
+4. **Resource limits.** Per-plugin timeouts (default 15 s), stdout/stderr caps (1 MB), max result count per query.
 5. **No secret leakage.** Environment passed to plugins is minimized; user secrets never flow into plugin `stdin`.
 6. **Frontend CSP.** The webview loads only local assets; no remote code execution.
 

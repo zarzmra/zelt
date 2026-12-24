@@ -17,7 +17,7 @@
     "fs_write": [],
     "env": []
   },
-  "timeout_ms": 5000,
+  "timeout_ms": 15000,
   "max_results": 10,
   "sandbox": "strict",
   "icon": "builtin:calculator",

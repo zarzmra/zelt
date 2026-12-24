@@ -73,7 +73,7 @@ def handle_initialize(params):
         "methods": ["launcher.query", "launcher.execute"],
         "triggers": ["=", "calc", "math"],
         "max_results": 5,
-        "timeout_ms": 5000,
+        "timeout_ms": 15000,
     }
 
 

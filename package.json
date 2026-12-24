@@ -2,6 +2,7 @@
   "name": "launcher",
   "version": "0.1.0",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "description": "Spotlight-style floating launcher (Tauri v2, vanilla TypeScript)",
   "scripts": {
