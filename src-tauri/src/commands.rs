@@ -7,6 +7,7 @@
 //! an opaque item id, and `search_activate` resolves the action from the
 //! host-side session. Anything a plugin asks for is validated again here.
 
+use crate::apps::restore_host_environment;
 use crate::config::UserConfig;
 use crate::installer::HostCommand;
 use crate::plugin::manager::{PluginMeta, RejectedPlugin};
@@ -240,7 +241,9 @@ fn open_url(registry: &CapabilityRegistry, url: &str) -> Result<(), String> {
         .resolve_command("open_browser", &[("url", url)])
         .ok_or("no browser command is allow-listed for this platform")?;
     let (program, args) = argv.split_first().ok_or("allow-listed command is empty")?;
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    restore_host_environment(&mut command);
+    let mut child = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

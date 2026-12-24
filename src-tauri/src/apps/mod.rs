@@ -7,6 +7,7 @@
 mod bundles;
 mod icons;
 mod launch;
+pub use launch::restore_host_environment;
 mod linux;
 #[cfg(windows)]
 mod windows_icon;
