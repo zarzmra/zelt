@@ -29,7 +29,7 @@ npx tauri build      # produce installers
 |-------------|-----------------------------------------|
 | `Alt+Space` | Show or hide the launcher (global)      |
 | `↑` / `↓`   | Move the selection (wraps around)       |
-| `Enter`     | Activate the selected result            |
+| `Enter`     | Activate the selected result (a copy shows "Copied" first) |
 | `Esc`       | Hide the launcher                       |
 
 If the OS refuses the global shortcut (for example on a Wayland session without

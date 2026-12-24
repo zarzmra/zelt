@@ -26,7 +26,7 @@ Design principles:
 
 - Cross-platform: Windows 10+, macOS 12+, Linux (X11/Wayland).
 - Global `Alt+Space` toggle, even when another app is focused.
-- Frameless, transparent, blurred-background floating bar.
+- Frameless, transparent, opaque floating bar.
 - JSON-over-stdio plugin protocol usable from any language.
 - Fuzzy-scored results with sub-16 ms render latency on typical hardware.
 - Capability-based plugin sandboxing; no arbitrary shell execution.
@@ -450,7 +450,6 @@ while True:
         "focus": true,
         "visible": false,
         "position": { "x": "center", "y": "center-top" },
-        "blur": true,
         "background": "#00000000",
         "accept_first_mouse": true,
         "ignore_cursor_events": false
@@ -465,7 +464,7 @@ Notes:
 - `transparent: true` — transparent canvas; frontend paints its own backdrop.
 - `always_on_top: true` — floats above all other windows.
 - `skip_taskbar: true` — no taskbar/dock entry.
-- `blur: true` — background blur where the OS supports it (macOS vibrancy, Windows acrylic/Mica, Linux KWin/Gnome blur).
+- No background blur: the bar is painted opaque to keep GPU cost low on modest hardware.
 - `visible: false` — starts hidden; shown only via `Alt+Space`.
 - `position: center-top` — centered horizontally, near the top vertically (Spotlight-style). Exact offset defined in `window.rs`.
 
@@ -494,12 +493,12 @@ Notes:
 
 ### 5.4 Cross-Platform Window Notes
 
-| Platform | Backdrop blur | Taskbar skip | Hotkey caveats |
-|----------|---------------|--------------|----------------|
-| Windows | `DwmEnableBlurBehindWindow` / acrylic | `skip_taskbar` | Global shortcut via `user32.RegisterHotKey` |
-| macOS | `NSVisualEffectView` | `NSApplication.setActivationPolicy(.prohibited)` | Accessibility permissions may be needed for global hotkey |
-| Linux (X11) | `_NET_WM_WINDOW_OPACITY` + compositor blur | `_NET_SKIP_TASKBAR` | `xdot` / native global hotkey via `libkeybinder` or similar |
-| Linux (Wayland) | Compositor-dependent | `xdg-toplevel` | Global hotkey via compositor portal (fallback: only when focused) |
+| Platform | Taskbar skip | Hotkey caveats |
+|----------|--------------|----------------|
+| Windows | `skip_taskbar` | Global shortcut via `user32.RegisterHotKey` |
+| macOS | `NSApplication.setActivationPolicy(.prohibited)` | Accessibility permissions may be needed for global hotkey |
+| Linux (X11) | `_NET_SKIP_TASKBAR` | `xdot` / native global hotkey via `libkeybinder` or similar |
+| Linux (Wayland) | `xdg-toplevel` | Global hotkey via compositor portal (fallback: only when focused) |
 
 ---
 
@@ -583,7 +582,7 @@ launcher/                              # repository root
 │   ├── results-list.ts                # render result list, keyboard navigation
 │   ├── preview-panel.ts               # item detail preview
 │   ├── renderer.ts                    # DOM rendering, score-based sorting
-│   ├── styles.css                     # all styling; backdrop blur, transparent bar
+│   ├── styles.css                     # all styling; opaque bar on a transparent window
 │   ├── icons/                         # SVG icons (builtin:<name> resolution)
 │   └── types.ts                       # shared TS types mirroring Rust structs
 │
@@ -603,7 +602,7 @@ launcher/                              # repository root
 - **Tauri v2** with the `tauri` crate and `tauri-build` macro.
 - Frontend bundled with esbuild/tsc into a single JS + CSS artifact placed in `src-tauri/gen/` or per `tauri.conf.json` `distDir`.
 - Global shortcut `Alt+Space` requires the `global-shortcut` capability in `tauri.conf.json`.
-- Window transparency and blur require OS-specific feature flags handled in `window.rs`.
+- Window transparency requires OS-specific feature flags handled in `window.rs`.
 - Distribution: `.msi`/`.exe` (Windows), `.dmg` (macOS), `.deb`/`.AppImage` (linux).
 - Signing/notarization handled at release time, outside this spec.
 

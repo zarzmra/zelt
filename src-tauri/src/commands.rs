@@ -116,7 +116,8 @@ pub async fn search_activate(
     let hide = match &candidate.item.action {
         Action::CopyText { value } => {
             app.clipboard().write_text(value.clone()).map_err(|e| e.to_string())?;
-            true
+            // The frontend shows a "Copied" badge, then hides the window.
+            false
         }
         Action::OpenUrl { url } => {
             open_url(&state.registry, url)?;

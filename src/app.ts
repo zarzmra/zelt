@@ -8,6 +8,9 @@ import type { ActivateResponse, Modifiers, QueryResponse } from "./types";
 const EVENT_SHOW = "launcher:show";
 const EVENT_HIDE = "launcher:hide";
 
+/** How long the "Copied" badge stays up before the window hides. */
+const COPIED_MS = 450;
+
 function requireElement<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
   if (!element) throw new Error(`missing #${id} in index.html`);
@@ -21,6 +24,8 @@ function requireElement<T extends HTMLElement>(id: string): T {
 export class App {
   private readonly shell = requireElement("shell");
   private readonly status = requireElement("status");
+  private readonly spinner = requireElement("spinner");
+  private readonly copied = requireElement("copied");
   private readonly list: ResultsList;
   private readonly input: SearchInput;
 
@@ -28,6 +33,8 @@ export class App {
   /** Incremented per query; responses for older tickets are dropped. */
   private ticket = 0;
   private lastHeight = 0;
+  /** Pending hide that follows the "Copied" badge. */
+  private copiedTimer: number | undefined;
 
   constructor() {
     this.list = new ResultsList(requireElement("results"), {
@@ -48,11 +55,16 @@ export class App {
   }
 
   async start(): Promise<void> {
+    // Content is cleared on hide, not on show, so the pre-warmed window comes
+    // up already empty and sized.
     await listen(EVENT_SHOW, () => {
-      this.reset();
+      this.shell.classList.add("shell--enter");
       this.input.focus();
     });
-    await listen(EVENT_HIDE, () => this.reset());
+    await listen(EVENT_HIDE, () => {
+      this.shell.classList.remove("shell--enter");
+      this.reset();
+    });
     this.reset();
   }
 
@@ -60,6 +72,8 @@ export class App {
   private reset(): void {
     this.ticket += 1;
     this.sessionId = "";
+    this.setLoading(false);
+    this.clearCopied();
     this.input.clear();
     this.input.setActiveDescendant(null);
     this.list.setItems([]);
@@ -69,7 +83,9 @@ export class App {
 
   private async search(query: string): Promise<void> {
     const ticket = ++this.ticket;
+    this.clearCopied();
     if (query.trim() === "") {
+      this.setLoading(false);
       this.sessionId = "";
       this.list.setItems([]);
       this.input.setActiveDescendant(null);
@@ -77,6 +93,7 @@ export class App {
       this.syncHeight();
       return;
     }
+    this.setLoading(true);
     try {
       const response = await invoke<QueryResponse>("search_query", { query });
       if (ticket !== this.ticket) return; // a newer query or a hide superseded this one
@@ -90,22 +107,43 @@ export class App {
       this.input.setActiveDescendant(null);
       this.setStatus(`Search failed: ${String(error)}`);
     }
+    this.setLoading(false);
     this.syncHeight();
   }
 
   private async activate(modifiers: Modifiers): Promise<void> {
     const item = this.list.selectedItem;
     if (!item || !item.valid) return;
+    const ticket = this.ticket;
     try {
-      await invoke<ActivateResponse>("search_activate", {
+      const response = await invoke<ActivateResponse>("search_activate", {
         itemId: item.id,
         sessionId: this.sessionId,
         modifiers,
       });
+      // The core leaves the window up after a copy so the badge can be seen.
+      if (ticket === this.ticket && item.action === "copy_text" && !response.hidden) {
+        this.showCopied();
+      }
     } catch (error) {
       this.setStatus(String(error));
       this.syncHeight();
     }
+  }
+
+  private showCopied(): void {
+    this.clearCopied();
+    this.copied.hidden = false;
+    this.copiedTimer = window.setTimeout(() => void this.hide(), COPIED_MS);
+  }
+
+  private clearCopied(): void {
+    window.clearTimeout(this.copiedTimer);
+    this.copied.hidden = true;
+  }
+
+  private setLoading(loading: boolean): void {
+    this.spinner.hidden = !loading;
   }
 
   private async hide(): Promise<void> {
@@ -119,11 +157,12 @@ export class App {
 
   /** Asks the core to resize the window to fit the rendered content. */
   private syncHeight(): void {
-    requestAnimationFrame(() => {
-      const height = Math.ceil(this.shell.getBoundingClientRect().height);
-      if (height === this.lastHeight) return;
-      this.lastHeight = height;
-      void invoke("launcher_resize", { height });
-    });
+    // Measured synchronously (this forces layout): animation frames do not run
+    // while the window is hidden, which would delay the resize until the next
+    // show and make it visible.
+    const height = Math.ceil(this.shell.getBoundingClientRect().height);
+    if (height === this.lastHeight) return;
+    this.lastHeight = height;
+    void invoke("launcher_resize", { height });
   }
 }
