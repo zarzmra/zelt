@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in Zelt does not work as expected
+labels:
+  - bug
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - Windows
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Zelt version
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installation method
+      options:
+        - .deb
+        - AppImage
+        - .exe
+        - .msi
+        - .dmg
+        - Built from source
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (optional)
+  - type: checkboxes
+    id: plugin-warning
+    attributes:
+      label: Plugins
+      options:
+        - label: I understand plugins are not confined by the operating system yet
+          required: true
